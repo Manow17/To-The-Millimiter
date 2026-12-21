@@ -4,12 +4,20 @@ export const PAINTS=[['Warm silver pearl',0xb4aea8],['Onyx',0x17181b],['Royal bl
 const PAINT='01   Warm silver pearl',TAIL='Garnet tail lens'
 const AXLES=[[1.29,.7675],[1.29,-.7675],[-1.49,.7575],[-1.49,-.7575]]
 // Wheel wells: the decimated body has open arches you could see into the cabin through.
-// A dark liner arcs over each tyre (radius .34) inside the arch (about .38), from the body skin inward,
-// with a wall on the inner side; the front ones leave room for the steered tyre.
-const WELL={radius:.365,outer:.86,inner:{front:.49,rear:.61},from:-25,to:205}
+// A dark liner arcs over each tyre (radius .34), flaring from just clear of it inside to beyond the
+// arch opening (up to .40) at the body skin, so it tucks behind the arch lip. A wall closes the inner side;
+// the front ones leave room for the steered tyre.
+const WELL={radius:.365,flare:.43,outer:.865,inner:{front:.49,rear:.61},from:-3,to:183}
 function liner(T,inner){
  const len=WELL.outer-inner,deg=Math.PI/180,span=(WELL.to-WELL.from)*deg
- const arch=new T.CylinderGeometry(WELL.radius,WELL.radius,len,28,1,true,Math.PI/2-WELL.to*deg,span).translate(0,inner+len/2,0)
+ const arch=new T.CylinderGeometry(WELL.flare,WELL.radius,len,28,4,true,Math.PI/2-WELL.to*deg,span).translate(0,inner+len/2,0)
+ // Near hub height the body curves in below the arch: pull the flare back inside the opening there.
+ const p=arch.attributes.position
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),z=p.getZ(i),r=Math.hypot(x,z),a=Math.atan2(z,x)/deg,k=Math.min(1,(a-WELL.from)/30,(WELL.to-a)/30)
+  const keep=(WELL.radius+(r-WELL.radius)*Math.max(0,k))/r;p.setX(i,x*keep);p.setZ(i,z*keep)
+ }
+ arch.computeVertexNormals()
  const wall=new T.CircleGeometry(WELL.radius,28,WELL.from*deg,span).rotateX(Math.PI/2).translate(0,inner,0)
  const g=new T.BufferGeometry(),parts=[arch.toNonIndexed(),wall.toNonIndexed()]
  for(const k of ['position','normal'])g.setAttribute(k,new T.Float32BufferAttribute(parts.flatMap(p=>[...p.attributes[k].array]),3))
