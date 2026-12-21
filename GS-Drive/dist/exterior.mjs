@@ -1,0 +1,75 @@
+// The Blender S140 exterior (export_car.py) for other drivers. Geometry loads once and is
+// shared; each car gets its own paint and brake lamps. Vehicle frame: X forward, Y left, Z up.
+export const PAINTS=[['Warm silver pearl',0xb4aea8],['Onyx',0x17181b],['Royal blue',0x223a6e],['Burgundy',0x5c1822],['Diamond white',0xeae8e2],['Jade',0x2f5c50],['Sunset',0xc4572c]]
+const PAINT='01   Warm silver pearl',TAIL='Garnet tail lens'
+const AXLES=[[1.29,.7675],[1.29,-.7675],[-1.49,.7575],[-1.49,-.7575]]
+
+async function unpack(url){
+ const [meta,res]=await Promise.all([fetch(url('car.json')).then(r=>r.json()),fetch(url('car.bin')).then(r=>r.arrayBuffer())])
+ let bin=res;if(new Uint8Array(bin)[0]==31)bin=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ return {meta,bin}
+}
+function geometry(T,bin,n,ni,off){
+ const ints=new Int16Array(bin,off,n*5),bytes=new Int8Array(bin,off,n*10),pos=new Float32Array(n*3),nor=new Float32Array(n*3)
+ for(let i=0;i<n;i++)for(let j=0;j<3;j++){pos[i*3+j]=ints[i*5+j]/1e4;nor[i*3+j]=bytes[i*10+6+j]/127}
+ const g=new T.BufferGeometry(),at=off+n*10
+ g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('normal',new T.BufferAttribute(nor,3))
+ g.setIndex(new T.BufferAttribute(n>65535?new Uint32Array(bin.slice(at,at+ni*4)):new Uint16Array(bin,at,ni),1))
+ g.computeBoundingSphere();return g
+}
+// Bake the runway sky into a filtered cube map, so paint, chrome and glass reflect the real horizon.
+function probe(T,renderer,sky){
+ const target=new T.WebGLCubeRenderTarget(256),scene=new T.Scene(),dome=sky.clone()
+ dome.position.set(0,0,0);scene.add(dome)
+ new T.CubeCamera(1,4000,target).update(renderer,scene)
+ const pmrem=new T.PMREMGenerator(renderer),env=pmrem.fromCubemap(target.texture).texture
+ pmrem.dispose();target.dispose();return env
+}
+
+export async function loadExterior(T,url,renderer,sky){
+ const {meta,bin}=await unpack(url),envMap=probe(T,renderer,sky)
+ const shared={},parts={body:[],wheel:[]}
+ for(const [name,d] of Object.entries(meta.materials)){
+  const color=new T.Color().setRGB(...d.color,T.LinearSRGBColorSpace)
+  shared[name]=new T.MeshStandardMaterial({color,metalness:d.metal,roughness:d.rough,envMap,envMapIntensity:1.1,
+   ...(d.glass?{transparent:true,opacity:name.includes('glass')?.62:.35,depthWrite:false}:{})})
+ }
+ shared['Smoked green safety glass'].color.setRGB(.025,.05,.055)
+ for(const [part,name,n,ni,off] of meta.parts)parts[part].push([geometry(T,bin,n,ni,off),name])
+ return function build(paint){
+  const car=new T.Group(),own={[PAINT]:shared[PAINT].clone(),[TAIL]:shared[TAIL].clone()}
+  own[PAINT].color.set(paint);own[PAINT].metalness=.45;own[PAINT].roughness=.3
+  own[TAIL].emissive.setHex(0xff1508)
+  const mesh=(parent,[geo,name])=>{const m=new T.Mesh(geo,own[name]||shared[name]);m.castShadow=!shared[name].transparent;m.receiveShadow=true;parent.add(m)}
+  parts.body.forEach(p=>mesh(car,p))
+  // Steer, then mirror the right-hand wheel export for the other side, then spin about the axle.
+  const wheels=AXLES.map(([x,y])=>{
+   const steer=new T.Group(),side=new T.Group(),spin=new T.Group()
+   steer.position.set(x,y,meta.hub[2]);side.scale.y=Math.sign(y);car.add(steer);steer.add(side);side.add(spin)
+   parts.wheel.forEach(p=>mesh(spin,p));return {steer,spin,front:x>0}
+  })
+  // Soft contact shadow for when the car is outside the sun's shadow window.
+  const blob=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x10151a,transparent:true,opacity:.3,depthWrite:false}))
+  blob.scale.set(2.7,1.1,1);blob.position.set(-.1,0,.012);car.add(blob)
+  let roll=0
+  return {car,
+   pose(steer,speed,braking,dt){
+    roll+=speed*dt/meta.hub[2]
+    for(const w of wheels){w.spin.rotation.y=roll;w.steer.rotation.z=w.front?steer:0}
+    own[TAIL].emissiveIntensity=braking?2.4:.18
+   },
+   dispose(){Object.values(own).forEach(m=>m.dispose());blob.geometry.dispose();blob.material.dispose()}}
+ }
+}
+
+// A floating name tag, drawn only by the main camera (never in the mirrors, where it would read backwards).
+export function tag(T,text,color){
+ const c=document.createElement('canvas'),p=c.getContext('2d');c.width=512;c.height=128
+ p.font='600 54px system-ui,sans-serif';const w=Math.min(492,p.measureText(text).width+76)
+ p.fillStyle='rgba(12,15,17,.72)';p.beginPath();p.roundRect((512-w)/2,22,w,84,42);p.fill()
+ p.fillStyle='#'+color.toString(16).padStart(6,'0');p.beginPath();p.arc((512-w)/2+38,64,12,0,7);p.fill()
+ p.fillStyle='#f2f2ee';p.textAlign='center';p.textBaseline='middle';p.fillText(text,256+14,66,w-80)
+ const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace
+ const s=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false,fog:false}));s.scale.set(2.4,.6,1);s.position.z=2.05;s.layers.set(3)
+ return s
+}

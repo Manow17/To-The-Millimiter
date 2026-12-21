@@ -3,8 +3,8 @@ import {lighting} from './lighting.mjs?v=3';
 import {createDriver} from './driver.mjs?v=18';
 import * as T from './three.mjs';
 import {GS,DT,HALF,M,Izz,clamp} from './vehicle.mjs?v=10';
-import {sedan,tag,PAINTS} from './sedan.mjs?v=1';
-import {multiplayer} from './multiplayer.mjs?v=1';
+import {loadExterior,tag,PAINTS} from './exterior.mjs?v=1';
+import {multiplayer} from './multiplayer.mjs?v=2';
 import {lobby} from './lobby.mjs?v=1';
 const canvas=document.getElementById('scene'), car=new GS();
 const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
@@ -530,7 +530,8 @@ async function start(){
  await Promise.all([cockpit(),ground(),preloadSounds(),createDriver(T,cab,url).then(rig=>driver=rig)])
  lightRig=lighting(T,renderer,world,cab,eye,sky,sun)
  cam.layers.enable(3)
- mp=multiplayer({T,world,car,M,Izz,sedan,tag,paints:PAINTS})
+ let exterior;
+ mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:()=>exterior??=loadExterior(T,url,renderer,sky)})
  panel=lobby(mp,PAINTS,{onOpen:()=>pause(true),onClose:()=>pause(false)})
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  draw(.01,input());prev=lastTick=performance.now();setInterval(()=>{advance();sound()},1000/60);requestAnimationFrame(frame)

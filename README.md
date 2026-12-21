@@ -32,7 +32,7 @@ It is peer to peer: browsers connect directly over WebRTC, and [Trystero](https:
 
 ## Run locally
 
-From the repository root, run `python -m http.server 8317 --bind 127.0.0.1 --directory GS-Drive/dist` and open [the local game](http://127.0.0.1:8317/). The playable files are self-contained. Run `python pack_drive.py` to build a single offline HTML file.
+From the repository root, run `python -m http.server 8317 --bind 127.0.0.1 --directory GS-Drive/dist` and open [the local game](http://127.0.0.1:8317/). The playable files are self-contained. Run `python pack_drive.py` to build a single offline HTML file. Other drivers appear as the Blender S140 exterior. After changing `Lexus GS 300 - S140.blend`, rebuild that model with `blender -b "Lexus GS 300 - S140.blend" --factory-startup --python GS-Drive/export_car.py`.
 
 ## Checks and deployment
 
