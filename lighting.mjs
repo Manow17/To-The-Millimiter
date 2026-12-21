@@ -206,9 +206,10 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
  }`)
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),contact)
  quad.frustumCulled=false;scene.add(quad)
- function render(cam){
+ // The cockpit draws over the world with its own camera; third person shows the world alone.
+ function render(cam,cockpit=true){
   if(!renderer.capabilities.isWebGL2){
-   renderer.clear();renderer.render(world,cam);renderer.clearDepth();renderer.render(cab,eye);return
+   renderer.clear();renderer.render(world,cam);if(cockpit){renderer.clearDepth();renderer.render(cab,eye)}return
   }
   renderer.getDrawingBufferSize(size)
   if(color.width!==size.x||color.height!==size.y){
@@ -216,10 +217,10 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
    glow.setSize(Math.ceil(size.x/4),Math.ceil(size.y/4))
    uniforms.px.value.set(1/size.x,1/size.y)
   }
-  const f=Math.tan(eye.fov*Math.PI/360)
-  uniforms.lens.value.set(f*eye.aspect,f)
+  const view=cockpit?eye:cam,f=Math.tan(view.fov*Math.PI/360)
+  uniforms.lens.value.set(f*view.aspect,f);uniforms.limits.value.set(view.near,view.far)
   renderer.setRenderTarget(color);renderer.clear();renderer.render(world,cam)
-  renderer.clearDepth();renderer.render(cab,eye)
+  if(cockpit){renderer.clearDepth();renderer.render(cab,eye)}
   renderer.setRenderTarget(occlusion);quad.material=contact;renderer.render(scene,camera)
   renderer.setRenderTarget(glow);quad.material=scatter;renderer.render(scene,camera)
   renderer.setRenderTarget(null);quad.material=finish;renderer.render(scene,camera)
