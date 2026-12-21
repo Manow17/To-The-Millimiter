@@ -28,7 +28,7 @@ const asset=f=>readFileSync(new URL('./dist/assets/'+f,import.meta.url)),map=unp
 const place=(x,y,a)=>{g=new GS(map.ground);Object.assign(g,{x,y,a})}
 g=new GS(map.ground);go(2);assert(Math.abs(g.h)<.05&&g.speed===0);console.log('spawn rest height',g.h)
 place(100,3,0);go(14,{gas:1});const edge=map.meta.bounds[2]-.42-2.28;console.log('barrier',g.x,edge);assert(g.x<edge+.05&&g.x>edge-1)
-g=new GS(map.ground);let top=0,air=0;go(9,{gas:1},()=>{top=Math.max(top,g.h);if(g.wheels.every(w=>w.fz===0))air+=DT});console.log('kicker peak',top,'airtime',air,'now at',g.x);assert(top>8&&air>1&&g.x<-20)
+g=new GS(map.ground);let top=0,air=0;go(9,{gas:1},()=>{top=Math.max(top,g.h);if(g.wheels.every(w=>w.fz===0)){air+=DT;assert(g.wheels.every(w=>w.skid===0))}});console.log('kicker peak',top,'airtime',air,'now at',g.x);assert(top>8&&air>1&&g.x<-20)
 place(-20,-17,Math.PI);go(5,{gas:.5});console.log('pit floor',g.h);assert(g.h<-7.5&&g.h>-8.3)
 place(-10,40,Math.PI);let pitch=0;go(14,{gas:.45},()=>pitch=Math.max(pitch,Math.abs(g.pitch)));console.log('wave field pitch',pitch,'at',g.x);assert(g.x<-40&&pitch<.5)
 console.log('Map checks passed')

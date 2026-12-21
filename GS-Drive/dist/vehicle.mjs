@@ -113,7 +113,7 @@ export class GS {
     const cap=Math.max(1,Math.hypot(z.fx,z.fy)/Math.max(1,fz*mu))
     z.fx/=cap;z.fy/=cap;
     z.w=approach(free-z.fx*R*dt/inertia,0,1,release);
-    z.slip=k;z.lat=lat;z.skid=clamp((Math.hypot(k,lat/denom)-.113)*2.65,0,1)*clamp((speed-1)/5,0,1)
+    z.slip=k;z.lat=lat;z.skid=fz>0?clamp((Math.hypot(k,lat/denom)-.113)*2.65,0,1)*clamp((speed-1)/5,0,1):0
     this.slip=Math.max(this.slip,z.skid);
     const fX=cs*z.fx-sn*z.fy,fY=sn*z.fx+cs*z.fy;
     FX+=fX;FY+=fY;YAW+=x*fY-y*fX
