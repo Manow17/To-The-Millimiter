@@ -1,0 +1,32 @@
+To The Millimiter
+Interactive adaptation of the textured Blender model in this project.
+Vehicle specifications used as reference
+https://media.lexus.co.uk/wp-content/uploads/sites/3/pdf/GS300-Gen1-UK-launch-pack-1993.pdf
+https://xr793.com/wp-content/uploads/2022/01/1995-Lexus-GS-Specs.pdf
+Tire curves, damping, head motion, impact response and audio are approximations for this game.
+
+Three.js r160, MIT license. See THREE-LICENSE.txt.
+Environment and material maps from Poly Haven, CC0
+https://polyhaven.com/a/derelict_airfield_01
+https://polyhaven.com/a/clean_asphalt
+https://polyhaven.com/a/brown_leather
+https://polyhaven.com/a/leather_white
+https://polyhaven.com/a/scuba_suede
+https://polyhaven.com/a/dirty_carpet
+https://polyhaven.com/a/polar_fleece
+https://polyhaven.com/a/terlenka
+https://polyhaven.com/a/walnut_veneer_02
+https://polyhaven.com/a/poly_wool_herringbone
+
+Audio sources (CC0), edited for real-time playback.
+Engine loop set — Racing Car Engine Sound Loops
+https://opengameart.org/content/racing-car-engine-sound-loops
+WAV distribution and license information
+https://github.com/yashimosh/border-run/blob/main/CREDITS.md
+Tire squeal, in-car road noise and door impact — BigSoundBank
+https://bigsoundbank.com/screeching-tires-4-s2371.html
+https://bigsoundbank.com/car-interior-80-km-h-s3098.html
+https://bigsoundbank.com/car-door-3-s1524.html
+Hand brake — mhtaylor67 via sample.cloud, and Soundza
+https://sample.cloud/sounds/ast_01M8Z7TKQDEBEVCKM8ZC3QMDCE
+https://soundza.com/sound/handbrake
