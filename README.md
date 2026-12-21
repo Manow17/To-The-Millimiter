@@ -2,7 +2,7 @@
 
 **[Play in your browser](https://manow17.github.io/To-The-Millimiter/)**
 
-Drive a GS 300 from the driver's seat on a gridded concrete proving ground. Clear the gap from the kicker to the landing ramp, crawl the wave field, or drop into the 8 m pit (R gets you out). The dashboard gauges and mirrors work in real time.
+Drive a GS 300 from the driver's seat on a gridded concrete proving ground. Clear the gap from the kicker to the landing ramp, crawl the wave field, or drop into the 8 m pit (R gets you out). The dashboard gauges and mirrors work in real time. Press V to switch to a chase camera behind your own car.
 
 ## Controls
 
@@ -21,6 +21,7 @@ Drive a GS 300 from the driver's seat on a gridded concrete proving ground. Clea
 | Mute or unmute | M |
 | Fullscreen | F |
 | Multiplayer | N |
+| Third person | V |
 
 Use a modern browser with WebGL 2 and hardware acceleration. Click inside the game or press a driving key to enable audio. On a touchscreen, drag to look around. The unmarked bottom edge has steering on the left, the handbrake near the middle, and the pedals on the right.
 

@@ -1,5 +1,5 @@
 import {loadMap} from './terrain.mjs?v=1';
-import {lighting} from './lighting.mjs?v=4';
+import {lighting} from './lighting.mjs?v=5';
 import {createDriver} from './driver.mjs?v=18';
 import * as T from './three.mjs';
 import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=11';
@@ -10,7 +10,7 @@ const canvas=document.getElementById('scene'), car=new GS();
 const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
 const world=new T.Scene(), cab=new T.Scene(), eye=new T.PerspectiveCamera(73,1,.028,10), cam=new T.PerspectiveCamera(73,1,.065,2700);
 const url=name=>'./assets/'+name;
-let mp,panel,lightRig,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
+let mp,panel,lightRig,exterior,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
 const texloader=new T.TextureLoader(), cache={};
 function texture(name,color=true,wrap=true){
  if(!cache[name])cache[name]=texloader.loadAsync(url(name)).then(t=>{
@@ -356,7 +356,7 @@ function zoom(delta){
  try{localStorage.setItem('gsDrive.'+fovKey(),String(fieldOfView))}catch{}
 }
 async function fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}}
-const driving=['Space','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','KeyC']
+const driving=['Space','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','KeyC','KeyV']
 addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey||!renderer)return
  if(driving.includes(e.code))e.preventDefault()
@@ -369,6 +369,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyM'){muted=!muted;sound()}
  if(e.code==='KeyF')fullscreen()
  if(e.code==='KeyN'){panel?.toggle();return}
+ if(e.code==='KeyV'){chase.on=!chase.on;chase.ready=false;try{localStorage.setItem('gsDrive.view',chase.on?'1':'0')}catch{}}
  if(paused&&driving.includes(e.code))pause(false)
  if(!paused){advance();keys[e.code]=1}
 })
@@ -417,6 +418,33 @@ function glance(dt,k,c,m){
  gaze.neck+=(gaze.x-gaze.neck)*(-Math.expm1(-10*dt))
  gaze.nod+=(gaze.y-gaze.nod)*(-Math.expm1(-11*dt))
 }
+// Third person: a camera trailing the heading with some lag, orbiting with the look controls,
+// and your own car as the Blender exterior in your multiplayer paint.
+const chase={on:saved('view',0)===1,ready:false,heading:0,at:new V(),goal:new V(),model:null,paint:-1,loading:false};
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function chaseCamera(dt,c){
+ const paint=mp.me.paint;
+ if(chase.paint!==paint&&!chase.loading){
+  chase.loading=true;exteriorModel().then(make=>{
+   chase.model?.dispose();chase.model&&world.remove(chase.model.car)
+   chase.model=make(PAINTS[paint][1]);chase.paint=paint;chase.loading=false;world.add(chase.model.car)
+  })
+ }
+ if(chase.model){
+  const {car:shell}=chase.model;shell.visible=true;shell.position.copy(offset);shell.quaternion.copy(body)
+  chase.model.pose(c.steer,c.u,c.br>.05,dt)
+ }
+ if(!chase.ready){chase.heading=c.a;chase.ready=true}
+ chase.heading+=wrap(c.a-chase.heading)*(-Math.expm1(-dt*3.2))
+ const turn=chase.heading+yaw,tilt=clamp(.2-pitch*.8,-.15,1.2),reach=6.4;
+ const target=aim.set(c.x,c.y,c.h+1.05);
+ const goal=chase.goal.set(target.x-Math.cos(turn)*Math.cos(tilt)*reach,target.y-Math.sin(turn)*Math.cos(tilt)*reach,target.z+Math.sin(tilt)*reach);
+ goal.z=Math.max(goal.z,c.ground.height(goal.x,goal.y,goal.z+2)+.5);
+ if(chase.at.distanceToSquared(goal)>400)chase.at.copy(goal);else chase.at.lerp(goal,-Math.expm1(-dt*12))
+ cam.fov=Math.min(fieldOfView,74)+Math.min(6,c.speed*.15);cam.updateProjectionMatrix()
+ cam.position.copy(chase.at);cam.up.copy(Z);cam.lookAt(target)
+}
+function exteriorModel(){return exterior??=loadExterior(T,url,renderer,sky)}
 let gear=-5
 function draw(dt,k){
  const c=car, t=c.time,m=motion;
@@ -433,19 +461,23 @@ function draw(dt,k){
  eye.up.copy(Z);aim.set(Math.cos(yaw)*Math.cos(pan),Math.sin(yaw)*Math.cos(pan),Math.sin(pan)).add(eye.position);eye.lookAt(aim);eye.rotateZ(c.tilt*m*.68+.018*Math.sin(turn)*down+vibration*.3)
  eye.fov=cam.fov=fieldOfView+Math.min(3.2,c.speed*.069)*m;eye.updateProjectionMatrix();cam.updateProjectionMatrix()
  body.setFromEuler(euler.set(c.roll,-c.pitch,c.a,'ZYX'));offset.set(c.x,c.y,c.h)
- cam.position.copy(eye.position);cam.position.x-=.10;cam.position.applyQuaternion(body).add(offset);cam.quaternion.copy(body).multiply(eye.quaternion)
+ if(chase.on)chaseCamera(dt,c)
+ else{
+  if(chase.model)chase.model.car.visible=false
+  cam.position.copy(eye.position);cam.position.x-=.10;cam.position.applyQuaternion(body).add(offset);cam.quaternion.copy(body).multiply(eye.quaternion)
+ }
  parts.wheel.quaternion.setFromAxisAngle(rim,c.steer*18.3)
- if(driver(c.steer*18.3,c,m,dt,gaze.neck,gaze.nod))sun.shadow.needsUpdate=true
+ if(!chase.on&&driver(c.steer*18.3,c,m,dt,gaze.neck,gaze.nod))sun.shadow.needsUpdate=true
  parts.tach.quaternion.setFromAxisAngle(needle,-4*PI/3*(c.rpm-810)/8000)
  parts.speed.quaternion.setFromAxisAngle(needle,-4*PI/3*c.speed*2.23694/160)
  if(gear!==c.gear){gear=c.gear;for(let i=0;i<6;i++)parts['indicator'+i].children[0].material.color.setHex(i===(gear<0?1:3)?0x63ff9c:0x151515)}
  lightRig.move(c)
  if(mp.update(dt,cam.position))lightRig.refresh()
- if(t-lastMirror>1/30||lastMirror>t||Math.abs(k.look-yaw)>.07){
+ if(!chase.on&&(t-lastMirror>1/30||lastMirror>t||Math.abs(k.look-yaw)>.07)){
  lastMirror=t;
  reflect()
  }
- sky.position.copy(cam.position);lightRig.render(cam);
+ sky.position.copy(cam.position);lightRig.render(cam,!chase.on);
 }
 let prev=0,acc=0,rest=0,lastTick=0;
 function advance(){
@@ -475,8 +507,7 @@ async function start(){
  await Promise.all([cockpit(),ground(),preloadSounds(),createDriver(T,cab,url).then(rig=>driver=rig)])
  lightRig=lighting(T,renderer,world,cab,eye,sky,sun)
  cam.layers.enable(3)
- let exterior;
- mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:()=>exterior??=loadExterior(T,url,renderer,sky)})
+ mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel})
  panel=lobby(mp,PAINTS,{onOpen:()=>pause(true),onClose:()=>pause(false)})
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  draw(.01,input());prev=lastTick=performance.now();setInterval(()=>{advance();sound()},1000/60);requestAnimationFrame(frame)
