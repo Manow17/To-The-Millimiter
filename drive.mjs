@@ -3,7 +3,7 @@ import {lighting} from './lighting.mjs?v=5';
 import {createDriver} from './driver.mjs?v=18';
 import * as T from './three.mjs';
 import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=12';
-import {loadExterior,tag,PAINTS} from './exterior.mjs?v=3';
+import {loadExterior,tag,PAINTS} from './exterior.mjs?v=4';
 import {multiplayer} from './multiplayer.mjs?v=3';
 import {lobby} from './lobby.mjs?v=1';
 import {touchControls} from './touch.mjs?v=1';
@@ -119,6 +119,9 @@ async function cockpit(){
  const pivot=(id,x,y,z)=>{let g=parts[id];g.position.set(x,y,z);for(let o of g.children)o.position.copy(g.position).negate()}
  pivot('wheel',.209,.38,.825);parts.wheel.position.z+=.034;pivot('tach',.4301,.457,.882);pivot('speed',.4301,.303,.882)
  inside=new T.HemisphereLight(0xe0edff,0xd3b49b,1.38);inside.position.copy(Z);cab.add(inside);
+ // The carpet stops short of the door trim, leaving a slot along the sills to the outside: wall it off
+ // just outboard of the trim. Layer 0 only, so the side mirrors (exterior layer) never see it.
+ for(const side of [1,-1]){const sill=put(cab,new T.PlaneGeometry(2.14,.4),solid(0x1d1713,{roughness:.9,side:T.DoubleSide}),-.25,side*.815,.43);sill.rotation.x=PI/2;sill.receiveShadow=true}
  sun=new T.DirectionalLight();cab.add(sun);sun.castShadow=true;sun.layers.enable(1);inside.layers.enable(1);fitMirrors()
 }
 
