@@ -1,0 +1,11 @@
+# Publish the playable build and its checks. Keep modeling work and studies local.
+/*
+!/.gitignore
+!/README.md
+!/pack_drive.py
+!/GS-Drive/
+/GS-Drive/*
+!/GS-Drive/dist/
+!/GS-Drive/checks.mjs
+!/GS-Drive/driver_checks.mjs
+!/GS-Drive/driver_mesh_checks.py

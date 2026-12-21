@@ -1,0 +1,43 @@
+# To The Millimiter
+
+**[Play in your browser](https://manow17.github.io/To-The-Millimiter/)**
+
+Drive a GS 300 on an open proving ground from the driver's seat. Follow the cones, try the skid pads, or use the distance markers for braking runs. The dashboard gauges and mirrors work in real time.
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Accelerate | W or ↑ |
+| Brake, then reverse when stopped | S or ↓ |
+| Steer | A and D or ← and → |
+| Handbrake | Space |
+| Look around | Drag or hold Q or E |
+| Look over your shoulder | Shift + Q or E |
+| Look down | C |
+| Adjust field of view | + and − |
+| Reset | R |
+| Pause or resume | P |
+| Mute or unmute | M |
+| Fullscreen | F |
+| Multiplayer | N |
+
+Use a modern browser with WebGL 2 and hardware acceleration. Click inside the game or press a driving key to enable audio. On a touchscreen, drag to look around. The unmarked bottom edge has steering on the left, the handbrake near the middle, and the pedals on the right.
+
+## Multiplayer
+
+Press N or click the chip in the top-left corner. Choose a name and paint, then create a room and send the invite link, or join with a friend's five-letter code. Up to 8 drivers share the proving ground. Cars collide, and cones react to every car.
+
+It is peer to peer: browsers connect directly over WebRTC, and [Trystero](https://github.com/dmotz/trystero) uses public Nostr relays only to introduce them, so no game server exists. Each driver simulates their own car and streams its pose 20 times a second. Some strict corporate or mobile networks block direct connections.
+
+## Run locally
+
+From the repository root, run `python -m http.server 8317 --bind 127.0.0.1 --directory GS-Drive/dist` and open [the local game](http://127.0.0.1:8317/). The playable files are self-contained. Run `python pack_drive.py` to build a single offline HTML file.
+
+## Checks and deployment
+
+Run `node GS-Drive/checks.mjs` for vehicle behavior and `node GS-Drive/driver_checks.mjs 240` for the driver's movement and belt attachments.
+
+GitHub Pages serves the root of the `gh-pages` branch. After committing changes on `main`, publish the game with `git subtree push --prefix=GS-Drive/dist origin gh-pages`.
+
+See the [asset credits](GS-Drive/dist/credits.txt) and [Three.js license](GS-Drive/dist/THREE-LICENSE.txt).
