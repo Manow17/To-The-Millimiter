@@ -8,7 +8,7 @@ def uri(f,t):
 effects=set(json.loads(re.search(r"const effects=(\[.*?\]);",read('drive.mjs')).group(1).replace("'",'"')))
 assets={p.name:uri(p,{'.jpg':'image/jpeg','.json':'application/json','.bin':'application/octet-stream','.wav':'audio/wav'}[p.suffix]) for p in (d/'assets').iterdir() if p.is_file() and (p.suffix!='.wav' or p.stem in effects)}
 assert {k[:-4] for k in assets if k.endswith('.wav')}==effects
-modules=('three.mjs','vehicle.mjs','driver.mjs','lighting.mjs','terrain.mjs','exterior.mjs','multiplayer.mjs','lobby.mjs')
+modules=('three.mjs','vehicle.mjs','driver.mjs','lighting.mjs','terrain.mjs','exterior.mjs','multiplayer.mjs','lobby.mjs','touch.mjs')
 js=read('drive.mjs')
 for n in modules:
  js=re.sub(r'\./'+re.escape(n)+r'\?v=\w+','./'+n,js)

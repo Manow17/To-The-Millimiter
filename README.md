@@ -23,7 +23,7 @@ Drive a GS 300 from the driver's seat on a gridded concrete proving ground. Clea
 | Multiplayer | N |
 | Third person | V or the chip in the top-right corner |
 
-Use a modern browser with WebGL 2 and hardware acceleration. Click inside the game or press a driving key to enable audio. On a touchscreen, drag to look around. The unmarked bottom edge has steering on the left, the handbrake near the middle, and the pedals on the right.
+Use a modern browser with WebGL 2 and hardware acceleration. Click inside the game or press a driving key to enable audio. On a touchscreen, drag to look around. Steering buttons sit bottom-left and the gas, brake and handbrake bottom-right; slide a thumb between them without lifting.
 
 ## Multiplayer
 
