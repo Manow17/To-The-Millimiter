@@ -6,11 +6,12 @@ import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=11';
 import {loadExterior,tag,PAINTS} from './exterior.mjs?v=1';
 import {multiplayer} from './multiplayer.mjs?v=3';
 import {lobby} from './lobby.mjs?v=1';
+import {touchControls} from './touch.mjs?v=1';
 const canvas=document.getElementById('scene'), car=new GS();
 const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
 const world=new T.Scene(), cab=new T.Scene(), eye=new T.PerspectiveCamera(73,1,.028,10), cam=new T.PerspectiveCamera(73,1,.065,2700);
 const url=name=>'./assets/'+name;
-let mp,panel,lightRig,exterior,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
+let mp,panel,pads,lightRig,exterior,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
 const texloader=new T.TextureLoader(), cache={};
 function texture(name,color=true,wrap=true){
  if(!cache[name])cache[name]=texloader.loadAsync(url(name)).then(t=>{
@@ -333,9 +334,8 @@ function sound(){
  if(car.impact>lastHit+.05)thump(car.impact);lastHit=car.impact;
  if((car.hand>.47)!==lastHand){lastHand=car.hand>.47;playOnce(lastHand?'pull':'release',lastHand?.76:1.04,.98+Math.random()*.04)}
 }
-const touches=new Map();
 function pause(value){
- lastTick=performance.now();paused=value;keys={};drag=null;lookX=lookY=0;touches.clear();sound()
+ lastTick=performance.now();paused=value;keys={};drag=null;lookX=lookY=0;sound()
 }
 function reset(){
  lightRig.refresh();car.reset();mp?.spawn();for(const key in gaze)gaze[key]=0;lookX=lookY=yaw=pitch=0;drag=null;lastMirror=-10;
@@ -374,16 +374,10 @@ addEventListener('keydown',e=>{
  if(!paused){advance();keys[e.code]=1}
 })
 addEventListener('keyup',e=>{advance();keys[e.code]=0})
-addEventListener('blur',()=>{keys={};drag=null;lookX=lookY=0;touches.clear();if(car.speed>.3)pause(true)})
+addEventListener('blur',()=>{pads?.release();keys={};drag=null;lookX=lookY=0;if(car.speed>.3)pause(true)})
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true)})
 canvas.onpointerdown=e=>{
  unlock();if(paused)pause(false);canvas.setPointerCapture(e.pointerId)
- // Keep touch driving available along the bottom edge without drawing any buttons.
- if(e.pointerType==='touch'&&e.clientY>innerHeight-Math.min(100,innerHeight*.19)){
-  const x=e.clientX/innerWidth;
-  const code=x<.18?'KeyA':x<.36?'KeyD':x>.82?'KeyW':x>.65?'KeyS':x>.47?'Space':null;
-  if(code){touches.set(e.pointerId,code);keys[code]=1;return}
- }
  drag=[e.clientX,e.clientY,e.pointerId]
 }
 canvas.onpointermove=e=>{if(drag&&drag[2]===e.pointerId){
@@ -392,7 +386,6 @@ canvas.onpointermove=e=>{if(drag&&drag[2]===e.pointerId){
  lookY=clamp((e.clientY-drag[1])*-.004,-.82,.8)
 }}
 canvas.onlostpointercapture=e=>{
- if(touches.has(e.pointerId)){const code=touches.get(e.pointerId);touches.delete(e.pointerId);if(![...touches.values()].includes(code))keys[code]=0}
  if(drag&&drag[2]===e.pointerId){drag=null;lookX=lookY=0}
 }
 function input(){
@@ -517,6 +510,7 @@ async function start(){
  cam.layers.enable(3)
  mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel})
  panel=lobby(mp,PAINTS,{onOpen:()=>pause(true),onClose:()=>pause(false)})
+ pads=touchControls((code,on)=>{advance();if(on){unlock();if(paused)pause(false)}keys[code]=on?1:0})
  const corner=document.createElement('div');corner.className='mp';corner.append(viewChip);document.body.append(corner);switchView(chase.on)
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  draw(.01,input());prev=lastTick=performance.now();setInterval(()=>{advance();sound()},1000/60);requestAnimationFrame(frame)
