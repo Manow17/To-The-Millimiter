@@ -7,19 +7,25 @@ const AXLES=[[1.29,.7675],[1.29,-.7675],[-1.49,.7575],[-1.49,-.7575]]
 // A dark liner arcs over each tyre (radius .34), flaring from just clear of it inside to beyond the
 // arch opening (up to .40) at the body skin, so it tucks behind the arch lip. A wall closes the inner side;
 // the front ones leave room for the steered tyre.
-const WELL={radius:.365,flare:.43,outer:.865,inner:{front:.49,rear:.61},from:-3,to:183}
-function liner(T,inner){
+const WELL={radius:.365,flare:.43,edge:.405,outer:.865,low:.835,under:35,sill:.2,inner:{front:.49,rear:.61},from:-3,to:183}
+function liner(T,inner,hub){
  const len=WELL.outer-inner,deg=Math.PI/180,span=(WELL.to-WELL.from)*deg
  const arch=new T.CylinderGeometry(WELL.flare,WELL.radius,len,28,4,true,Math.PI/2-WELL.to*deg,span).translate(0,inner+len/2,0)
- // Near hub height the body curves in below the arch: pull the flare back inside the opening there.
+ // Near hub height the body curves in below the arch: ease the flare down to just past the opening,
+ // and pull the outer edge in behind the skin (about .85 there).
  const p=arch.attributes.position
  for(let i=0;i<p.count;i++){
   const x=p.getX(i),z=p.getZ(i),r=Math.hypot(x,z),a=Math.atan2(z,x)/deg,k=Math.min(1,(a-WELL.from)/30,(WELL.to-a)/30)
-  const keep=(WELL.radius+(r-WELL.radius)*Math.max(0,k))/r;p.setX(i,x*keep);p.setZ(i,z*keep)
+  const t=(r-WELL.radius)/(WELL.flare-WELL.radius),edge=WELL.radius+(WELL.edge-WELL.radius)*t
+  const keep=(edge+(r-edge)*Math.max(0,k))/r;p.setX(i,x*keep);p.setZ(i,z*keep)
+  const y=p.getY(i),tuck=(WELL.low-inner)/(WELL.outer-inner);p.setY(i,inner+(y-inner)*(tuck+(1-tuck)*Math.max(0,k)))
  }
  arch.computeVertexNormals()
- const wall=new T.CircleGeometry(WELL.radius,28,WELL.from*deg,span).rotateX(Math.PI/2).translate(0,inner,0)
- const g=new T.BufferGeometry(),parts=[arch.toNonIndexed(),wall.toNonIndexed()]
+ // The inner wall reaches below hub height, so nothing shows through under the car either.
+ const wall=new T.CircleGeometry(WELL.flare,36,(WELL.from-WELL.under)*deg,span+2*WELL.under*deg).rotateX(Math.PI/2).translate(0,inner,0)
+ // ...but never below the sill, where it would hang out under the body.
+ const wp=wall.attributes.position;for(let i=0;i<wp.count;i++)wp.setZ(i,Math.max(wp.getZ(i),WELL.sill-hub))
+ const g=new T.BufferGeometry(),parts=[arch,wall].map(p=>p.toNonIndexed())
  for(const k of ['position','normal'])g.setAttribute(k,new T.Float32BufferAttribute(parts.flatMap(p=>[...p.attributes[k].array]),3))
  return g
 }
@@ -56,7 +62,7 @@ export async function loadExterior(T,url,renderer,sky){
  }
  shared['Smoked green safety glass'].color.setRGB(.025,.05,.055)
  for(const [part,name,n,ni,off] of meta.parts)parts[part].push([geometry(T,bin,n,ni,off),name])
- const wells={front:liner(T,WELL.inner.front),rear:liner(T,WELL.inner.rear),material:new T.MeshStandardMaterial({color:0x0b0c0d,roughness:.92,side:T.DoubleSide})}
+ const wells={front:liner(T,WELL.inner.front,meta.hub[2]),rear:liner(T,WELL.inner.rear,meta.hub[2]),material:new T.MeshStandardMaterial({color:0x0b0c0d,roughness:.92,side:T.DoubleSide})}
  return function build(paint){
   const car=new T.Group(),own={[PAINT]:shared[PAINT].clone(),[TAIL]:shared[TAIL].clone()}
   own[PAINT].color.set(paint);own[PAINT].metalness=.45;own[PAINT].roughness=.3
