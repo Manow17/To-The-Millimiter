@@ -62,9 +62,6 @@ export async function loadExterior(T,url,renderer,sky){
    steer.position.set(x,y,meta.hub[2]);side.scale.y=Math.sign(y);car.add(steer);steer.add(side);side.add(spin)
    parts.wheel.forEach(p=>mesh(spin,p));return {steer,spin,front:x>0}
   })
-  // Soft contact shadow for when the car is outside the sun's shadow window.
-  const blob=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x10151a,transparent:true,opacity:.3,depthWrite:false}))
-  blob.scale.set(2.7,1.1,1);blob.position.set(-.1,0,.012);car.add(blob)
   let roll=0
   return {car,
    pose(steer,speed,braking,dt){
@@ -72,7 +69,7 @@ export async function loadExterior(T,url,renderer,sky){
     for(const w of wheels){w.spin.rotation.y=roll;w.steer.rotation.z=w.front?steer:0}
     own[TAIL].emissiveIntensity=braking?2.4:.18
    },
-   dispose(){Object.values(own).forEach(m=>m.dispose());blob.geometry.dispose();blob.material.dispose()}}
+   dispose(){Object.values(own).forEach(m=>m.dispose())}}
  }
 }
 
