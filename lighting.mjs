@@ -44,9 +44,9 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
  function move(c){
   chassis.position.set(c.x,c.y,c.h);chassis.rotation.z=c.a
   const p=runway.target.position
-  if(dirty||Math.hypot(p.x-c.x,p.y-c.y)>5){
+  if(dirty||Math.hypot(p.x-c.x,p.y-c.y,p.z-c.h)>5){
    runway.shadow.needsUpdate=true
-   p.set(Math.round(c.x/4)*4,Math.round(c.y/4)*4,0)
+   p.set(Math.round(c.x/4)*4,Math.round(c.y/4)*4,Math.round(c.h))
    runway.position.copy(p).addScaledVector(light,64);dirty=false
   }
   // Update while moving even when the light's shadow projection is stationary.
@@ -56,7 +56,7 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
    sun.shadow.needsUpdate=true;lastYaw=c.a
   }
  }
- move({x:-410,y:0,h:0,a:0,speed:0})
+ move({x:0,y:0,h:0,a:0,speed:0})
  // Bake a filtered radiance probe once. Actual window openings shape the
  // dashboard highlights, instead of reflecting an unobstructed sky indoors.
  const probe=new T.WebGLCubeRenderTarget(128,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
