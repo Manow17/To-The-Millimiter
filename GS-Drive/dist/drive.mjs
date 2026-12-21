@@ -1,16 +1,16 @@
-import {pavement,rubberMarks} from './pavement.mjs?v=2';
-import {lighting} from './lighting.mjs?v=3';
+import {loadMap} from './terrain.mjs?v=1';
+import {lighting} from './lighting.mjs?v=4';
 import {createDriver} from './driver.mjs?v=18';
 import * as T from './three.mjs';
-import {GS,DT,HALF,M,Izz,clamp} from './vehicle.mjs?v=10';
+import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=11';
 import {loadExterior,tag,PAINTS} from './exterior.mjs?v=1';
-import {multiplayer} from './multiplayer.mjs?v=2';
+import {multiplayer} from './multiplayer.mjs?v=3';
 import {lobby} from './lobby.mjs?v=1';
 const canvas=document.getElementById('scene'), car=new GS();
 const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
 const world=new T.Scene(), cab=new T.Scene(), eye=new T.PerspectiveCamera(73,1,.028,10), cam=new T.PerspectiveCamera(73,1,.065,2700);
 const url=name=>'./assets/'+name;
-let mp,panel,lightRig,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],cones=[],lastMirror=-10;
+let mp,panel,lightRig,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
 const texloader=new T.TextureLoader(), cache={};
 function texture(name,color=true,wrap=true){
  if(!cache[name])cache[name]=texloader.loadAsync(url(name)).then(t=>{
@@ -208,84 +208,46 @@ function reflect(){
  renderer.setRenderTarget(null);renderer.shadowMap.autoUpdate=old;mirrorRig.visible=true;
 }
 
-function board(text){
- const c=document.createElement('canvas');c.width=512;c.height=256;const p=c.getContext('2d');p.fillStyle='#15394b';p.fillRect(0,0,512,256);p.strokeStyle='#eee';p.lineWidth=7;p.strokeRect(10,10,492,236);p.fillStyle='#fff';p.font='bold 176px Arial';p.textAlign='center';p.fillText(text,256,190)
- const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;return basic(0xffffff,{map,side:T.DoubleSide})
-}
 async function ground(){
- const [pano,pave]=await Promise.all([texture('airfield.jpg',true,false),texture('asphalt.jpg')]);
+ const [pano,pave,map]=await Promise.all([texture('airfield.jpg',true,false),texture('asphalt.jpg'),loadMap(url)]);
  sky=put(world,new T.SphereGeometry(1950,80,40),basic(0xffffff,{map:pano,side:T.BackSide,fog:false,depthWrite:false}));sky.rotation.x=PI/2;sky.rotateOnWorldAxis(Z,-.35);sky.scale.y=.74;sky.renderOrder=-5;
  world.fog=new T.FogExp2(0xc0cdd4,.00165);
  const fill=new T.HemisphereLight(0xe0edff,0xe5d6c4,1.8);fill.position.copy(Z);world.add(fill)
- 
- pave.repeat.set(258,258)
- const paving=pavement(T,pave)
- put(world,new T.PlaneGeometry(1140,1140),paving.base).receiveShadow=true
- rubberMarks(T,world,pave)
- const box=new T.BoxGeometry(),plane=new T.PlaneGeometry(),paint=paving.white,orange=paving.yellow,dark=solid(0x303239)
- let lines=[],yellow=[],base=[],pins=[],poles=[],red=[],gray=[],steel=[],windows=[],wall=[];
- for(let s of [-1,1]){
- lines.push([0,s*4.45,.004,1110,.13],[0,s*4.73,.004,1110,.07])
- yellow.push([0,s*10,.005,1110,.105])
- for(let x=-548;x<556;x+=24){pins.push([x,s*4.95,.003]);if(Math.abs(x%48)===20||x%48===28)base.push([x,s*5.9,.005,1.68,.22])}
- for(let i=0;i<10;i++){
- const x=-410+100*i;lines.push([x,s*3.86,.006,.32,1.12]);poles.push([x,s*7.9,.55,.09,.09,1.1])
- const sign=put(world,new T.PlaneGeometry(1.9,.95),board(i?String(i*100):'0'),x,s*7.9,1.42);sign.castShadow=true;sign.rotation.order='ZXY';sign.rotation.set(PI/2,0,-PI/2)
+ // The Blender map: concrete tinted by its materials, textured in world metres along each face's main axis.
+ const {pos,nor,mat,index,meta}=map,n=mat.length,uv=new Float32Array(n*2),color=new Float32Array(n*3);
+ for(let i=0;i<n;i++){
+  const [x,y,z]=pos.subarray(i*3,i*3+3),[a,b,c]=nor.subarray(i*3,i*3+3).map(Math.abs);
+  const [u,v]=c>=a&&c>=b?[x,y]:a>=b?[y,z]:[x,z];uv[i*2]=u/4.4;uv[i*2+1]=v/4.4
+  color.set(meta.materials[mat[i]].color.map(v=>v*34),i*3)
  }
- for(let x=-567;x<570;x+=6)for(let k=0;k<2;k++){
- 
- const xx=k?s*570.21:x, yy=k?x:s*570.21
- gray.push([xx,yy,.44,k?.42:6,k?6:.42,.88]);if((x+567)%12==0)red.push([xx,yy,.6,k?.436:6,k?6:.436,.43])
+ const shape=new T.BufferGeometry();shape.setIndex(new T.BufferAttribute(index,1));
+ shape.setAttribute('position',new T.BufferAttribute(pos,3));shape.setAttribute('normal',new T.BufferAttribute(nor,3));shape.setAttribute('uv',new T.BufferAttribute(uv,2));shape.setAttribute('color',new T.BufferAttribute(color,3))
+ const concrete=solid(0xffffff,{map:pave,vertexColors:true,roughness:.86,side:T.DoubleSide}),{step,width,material:ink}=meta.grid,f=v=>v.toFixed(5);
+ // The floor's painted measuring grid, antialiased and averaged out with distance.
+ concrete.onBeforeCompile=s=>{
+  s.uniforms.ink={value:new T.Color(...meta.materials[ink].color.map(v=>v*34))};
+  s.vertexShader='varying vec3 groundPos;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ngroundPos=(modelMatrix*vec4(transformed,1.)).xyz;')
+  s.fragmentShader='varying vec3 groundPos;uniform vec3 ink;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   if(abs(groundPos.z)<.003){
+    vec2 aa=fwidth(groundPos.xy),d=abs(fract(groundPos.xy/${f(step)}+.5)-.5)*${f(step)};
+    vec2 cover=1.-smoothstep(${f(width/2)}-aa*.5,${f(width/2)}+aa*.5,d);
+    float line=mix(max(cover.x,cover.y),${f(2*width/step)},smoothstep(${f(width/2)},${f(width*3)},max(aa.x,aa.y)));
+    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*ink/max(vColor,vec3(.001)),line);
+   }`)
  }
- for(let x=-520;x<=520;x+=80){
- poles.push([x,s*561,6,.22,.22,12],[x,s*561,12,3,.44,.74],[s*561,x,6,.22,.22,12],[s*561,x,12,.44,3,.74])
+ const floor=put(world,shape,concrete);floor.castShadow=floor.receiveShadow=true
+ car.ground=map.ground;car.reset()
+ // Apron to the horizon and a concrete barrier just inside the edge of the floor.
+ const apron=pave.clone();apron.repeat.set(258,258);put(world,new T.PlaneGeometry(1140,1140),solid(0x7d7b78,{map:apron,roughness:.9}),0,0,-.03).receiveShadow=true
+ const [x0,y0,x1,y1]=meta.bounds,gray=[],red=[];
+ for(const [ax,ay,bx,by] of [[x0,y0,x1,y0],[x1,y0,x1,y1],[x1,y1,x0,y1],[x0,y1,x0,y0]]){
+  const len=Math.hypot(bx-ax,by-ay),count=Math.ceil(len/6),dx=(bx-ax)/len,dy=(by-ay)/len,ang=Math.atan2(dy,dx);
+  for(let i=0;i<count;i++){
+   const t=(i+.5)*len/count,x=ax+dx*t-dy*.21,y=ay+dy*t+dx*.21;
+   gray.push([x,y,.44,len/count,.42,.88,ang]);if(i%2===0)red.push([x,y,.6,len/count,.436,.43,ang])
+  }
  }
- }
- for(let x=-551;x<550;x+=12)lines.push([x,-1.98,.004,4,.13])
- for(let i=0;i<8;i++)lines.push([-407,-3.5+i,.005,.48,.6])
- for(let i=0;i<22;i++)pins.push([-396+i*24,25+4*(i%2),.003])
- for(let s of [-1,1])for(let x of [-270,120,385]){
- for(let r of [37,44,72])put(world,new T.RingGeometry(r,r+.17,180),r===72?orange:paint,x,s*115,.007).receiveShadow=true
- for(let i=0;i<30;i++)pins.push([x+42*Math.cos(i*PI/15),s*115+42*Math.sin(i*PI/15),.005])
- }
- for(let x of [-350,-130,210,405])for(let s of [-1,1]){
- let y=s*380;
- wall.push([x,y,6,74,45,12],[x,y,12.38,75,46,.76])
- const front=y-s*22.65
- steel.push([x,front,5,61,.38,10],[x,front-s*.8,10.36,65,2.1,.22])
- for(let i=-3;i<=3;i++){
-  const bay=x+i*8.6
-  windows.push([bay,front-s*.23,7.75,7.9,.13,1.35])
-  wall.push([bay-4.19,front-s*.22,5,.22,.35,10])
-  for(let j=1;j<=6;j++)poles.push([bay,front-s*.232,j*1.1,8.35,.04,.055])
- }
- for(let i=-6;i<=6;i++)windows.push([x+37.1,y+i*3.1,8.8,.22,2.72,1.48])
- for(let i=-3;i<=3;i++)steel.push([x+i*10,y,13.3,1.6,6,.86])
- if(x===-350||x===210){
-  const k=x+26
-  wall.push([k,y,15,12,12,17],[k,y,27,17,17,.75],[k,y,23,17,17,.76])
-  windows.push([k,y,25,15.7,15.7,3.8])
-  for(const a of [-1,1])for(const b of [-1,1])wall.push([k+a*7.8,y+b*7.8,25,.5,.5,4])
-  poles.push([k,y,30,.25,.25,6],[k+3,y,29,.12,.12,5])
-  red.push([k,y,33.2,.42,.42,.5])
- }
- red.push([x,y-s*22.6,10.9,74,.24,.8])
- }
- batch(box,solid(0x63707b,{metalness:.22,roughness:.5}),steel)
- batch(box,solid(0x284356,{metalness:.33,roughness:.21}),windows)
- batch(box,solid(0xb2b1aa),wall)
- batch(plane,paint,lines);batch(plane,orange,yellow.concat(base));batch(box,solid(0xd3cfc6),gray);batch(box,solid(0xbf351f),red);batch(box,dark,poles)
- const coneMat=solid(0xff510b,{roughness:.52}),bands=solid(0xfff8ee,{roughness:.38});
- const meshList=[batch(box,dark,pins),...[ [0,.28],[.28,.39],[.39,.49],[.49,.58],[.58,.72] ].map(([lo,hi],i)=>batch(new T.CylinderGeometry(.194-hi*.222,.194-lo*.222,hi-lo,20).rotateX(PI/2).translate(0,0,(lo+hi)*.5+.05),i%2?bands:coneMat,pins)),
- batch(new T.TorusGeometry(.04,.009,6,20).translate(0,0,.775),coneMat,pins),
- batch(new T.CircleGeometry(.032,20).translate(0,0,.776),dark,pins)];
- const shade=batch(new T.CircleGeometry(1,16),basic(0x151b21,{transparent:true,opacity:.21,depthWrite:false}),pins);
- const dummy=new T.Object3D();
- pins.forEach(([x,y,z],i)=>{let item={x,y,z,bx:x,by:y,angle:0,v:0,dx:0,dy:0,update(){
- dummy.position.set(this.x,this.y,this.z+Math.sin(this.angle)*.19+.023);dummy.rotation.set(this.angle,0,0)
- meshList.forEach((b,j)=>{dummy.scale.set(...(j?[1,1,1]:[.48,.48,.052]));dummy.updateMatrix();b.setMatrixAt(i,dummy.matrix);b.instanceMatrix.needsUpdate=true})
- dummy.position.set(this.x,this.y,.009);dummy.rotation.set(0,0,0);dummy.scale.set(.305,.305,1);dummy.updateMatrix();shade.setMatrixAt(i,dummy.matrix);shade.instanceMatrix.needsUpdate=true
- }};cones.push(item);item.update()});
+ const box=new T.BoxGeometry();batch(box,solid(0xd3cfc6),gray);batch(box,solid(0xbf351f),red)
  const g=new T.BufferGeometry();const data=new Float32Array(6000*18);g.setAttribute('position',new T.BufferAttribute(data,3).setUsage(T.DynamicDrawUsage));g.setDrawRange(0,0)
  const strips=put(world,g,basic(0x181818,{side:T.DoubleSide,transparent:true,opacity:.46,depthWrite:false}));strips.frustumCulled=false;track={g,data,cursor:0,count:0};
 }
@@ -295,27 +257,11 @@ function traces(){
  if(w.skid<.19){w.mark=null;continue}
  const x=car.x+c*w.x-s*w.y,y=car.y+s*w.x+c*w.y;
  if(w.mark&&Math.hypot(w.mark.x-x,w.mark.y-y)<.11)continue
- const a=[x-.096*s,y+.096*c,.012],b=[x+.096*s,y-.096*c,.012]
+ const z=w.road+.012,a=[x-.096*s,y+.096*c,z],b=[x+.096*s,y-.096*c,z]
  if(w.mark){let {data,g,cursor}=track;data.set([...w.mark.a,...a,...b,...w.mark.a,...b,...w.mark.b],cursor*18);track.cursor=(cursor+1)%6000;track.count=Math.min(6000,track.count+1);g.setDrawRange(0,track.count*6);g.attributes.position.needsUpdate=true}
  w.mark={x,y,a,b}
  }
 }
-function hitCones(dt){
- for(const body of [car,...(mp?.bodies()||[])]){
- const c=Math.cos(body.a),s=Math.sin(body.a);
- for(let cone of cones){
- let x=cone.x-body.x,y=cone.y-body.y;
- if(cone.angle===0&&Math.abs(c*x+s*y+.16)<2.57&&Math.abs(c*y-s*x)<1.02&&body.speed>.08){
- cone.v=Math.min(13,body.speed*.64);cone.dx=(c*body.u-s*body.v)/body.speed;cone.dy=(s*body.u+c*body.v)/body.speed;cone.angle=.01
- if(body===car){car.shock+=.14;thump(.15)}else thump(.15*clamp(1-Math.hypot(cone.x-car.x,cone.y-car.y)/60,0,1))}
- }}
- for(let cone of cones){
- if(cone.v>0||cone.angle>0&&cone.angle<PI/2){
- lightRig.refresh()
- cone.x+=cone.dx*cone.v*dt;cone.y+=cone.dy*cone.v*dt;cone.v=Math.max(0,cone.v-dt*9);cone.angle=Math.min(PI/2,cone.angle+dt*9);cone.update()}
- }
-}
-
 let paused=false,muted=false,keys={},drag=null,lookX=0,lookY=0,yaw=0,pitch=0,motion=1,audio=null,master,engineFilter;
 const recordings={},voice={},engineRPM=[760,1300,2030,2990,4350,6180],sourceHz=[42.8,60,64.5,69.8,72.9,76.2];
 const effects=['rpm0','rpm1','rpm2','rpm3','rpm4','rpm5','road','skid','scrub','pull','release','impact'];
@@ -394,7 +340,6 @@ function pause(value){
 function reset(){
  lightRig.refresh();car.reset();mp?.spawn();for(const key in gaze)gaze[key]=0;lookX=lookY=yaw=pitch=0;drag=null;lastMirror=-10;
  track.cursor=track.count=0;track.g.setDrawRange(0,0);
- for(let item of cones){item.angle=item.v=0;item.x=item.bx;item.y=item.by;item.update()}
  pause(false)
 }
 const compact=matchMedia('(max-width:709px)');
@@ -509,8 +454,8 @@ function advance(){
  const k=input();
  acc+=Math.min(1.1,(now-lastTick)*.001);lastTick=now;
  let steps=0;
- while(acc>=DT){car.step(k);mp?.collide();acc-=DT;if(++steps===6){traces();hitCones(6*DT);steps=0}}
- if(steps){traces();hitCones(steps*DT)}
+ while(acc>=DT){car.step(k);mp?.collide();acc-=DT;if(++steps===6){traces();steps=0}}
+ if(steps)traces()
 }
 function frame(now){
  const elapsed=Math.min(.15,(now-prev)*.001);prev=now;

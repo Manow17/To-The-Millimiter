@@ -2,7 +2,7 @@
 
 **[Play in your browser](https://manow17.github.io/To-The-Millimiter/)**
 
-Drive a GS 300 on an open proving ground from the driver's seat. Follow the cones, try the skid pads, or use the distance markers for braking runs. The dashboard gauges and mirrors work in real time.
+Drive a GS 300 from the driver's seat on a gridded concrete proving ground. Clear the gap from the kicker to the landing ramp, crawl the wave field, or drop into the 8 m pit (R gets you out). The dashboard gauges and mirrors work in real time.
 
 ## Controls
 
@@ -26,17 +26,17 @@ Use a modern browser with WebGL 2 and hardware acceleration. Click inside the ga
 
 ## Multiplayer
 
-Press N or click the chip in the top-left corner. Choose a name and paint, then create a room and send the invite link, or join with a friend's five-letter code. Up to 8 drivers share the proving ground. Cars collide, and cones react to every car.
+Press N or click the chip in the top-left corner. Choose a name and paint, then create a room and send the invite link, or join with a friend's five-letter code. Up to 8 drivers share the proving ground, and cars collide.
 
 It is peer to peer: browsers connect directly over WebRTC, and [Trystero](https://github.com/dmotz/trystero) uses public Nostr relays only to introduce them, so no game server exists. Each driver simulates their own car and streams its pose 20 times a second. Some strict corporate or mobile networks block direct connections.
 
 ## Run locally
 
-From the repository root, run `python -m http.server 8317 --bind 127.0.0.1 --directory GS-Drive/dist` and open [the local game](http://127.0.0.1:8317/). The playable files are self-contained. Run `python pack_drive.py` to build a single offline HTML file. Other drivers appear as the Blender S140 exterior. After changing `Lexus GS 300 - S140.blend`, rebuild that model with `blender -b "Lexus GS 300 - S140.blend" --factory-startup --python GS-Drive/export_car.py`.
+From the repository root, run `python -m http.server 8317 --bind 127.0.0.1 --directory GS-Drive/dist` and open [the local game](http://127.0.0.1:8317/). The playable files are self-contained. Run `python pack_drive.py` to build a single offline HTML file. Other drivers appear as the Blender S140 exterior. After changing `Lexus GS 300 - S140.blend`, rebuild that model with `blender -b "Lexus GS 300 - S140.blend" --factory-startup --python GS-Drive/export_car.py`. The map comes from `Proving ground.blend`: rebuild it with `blender -b "Proving ground.blend" --factory-startup --python GS-Drive/export_map.py`. Faces steeper than about 72° are walls and the rest is drivable ground.
 
 ## Checks and deployment
 
-Run `node GS-Drive/checks.mjs` for vehicle behavior and `node GS-Drive/driver_checks.mjs 240` for the driver's movement and belt attachments.
+Run `node GS-Drive/checks.mjs` for vehicle behavior on the map and `node GS-Drive/driver_checks.mjs 240` for the driver's movement and belt attachments.
 
 GitHub Pages serves the root of the `gh-pages` branch. After committing changes on `main`, publish the game with `git subtree push --prefix=GS-Drive/dist origin gh-pages`.
 

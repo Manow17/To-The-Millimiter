@@ -167,11 +167,12 @@ export function multiplayer({T,world,car,M,Izz,exterior,tag,paints}){
    car.dx-=nu*Math.min(1.95,j/M*.15);car.dy-=nv*Math.min(1.12,j/M*.1)
   }
  }
- // Free start slots across the runway, beside the 0 m board.
+ // Free start slots side by side at the map's spawn point.
  function spawn(){
-  const others=[...rivals.values()].map(present).filter(Boolean)
-  for(const y of [0,-3.4,3.4,-6.8,6.8,-13.6,13.6,-17,17]){
-   if(others.every(p=>Math.hypot(p.x+410,p.y-y)>6.5)){car.y=y;return}
+  const others=[...rivals.values()].map(present).filter(Boolean),{x,y,a}=car.ground.spawn
+  for(const d of [0,-3.4,3.4,-6.8,6.8,-13.6,13.6,-17,17]){
+   const px=x-Math.sin(a)*d,py=y+Math.cos(a)*d
+   if(others.every(p=>Math.hypot(p.x-px,p.y-py)>6.5)){car.x=px;car.y=py;return}
   }
  }
  function profile(change){
@@ -181,7 +182,6 @@ export function multiplayer({T,world,car,M,Izz,exterior,tag,paints}){
  return {
   join,leave,update,collide,spawn,profile,
   host:()=>join(newCode()),
-  bodies:()=>[...rivals.values()].map(present).filter(Boolean),
   subscribe:f=>{listeners.add(f);return()=>listeners.delete(f)},
   get active(){return rivals.size>0},get state(){return state},get code(){return code},get error(){return error},get me(){return me},
   get drivers(){return [...rivals.values()].map(r=>({name:r.name,paint:r.paint,live:r.snaps.length>0}))},
