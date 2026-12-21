@@ -2,8 +2,8 @@ import {loadMap} from './terrain.mjs?v=1';
 import {lighting} from './lighting.mjs?v=5';
 import {createDriver} from './driver.mjs?v=18';
 import * as T from './three.mjs';
-import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=11';
-import {loadExterior,tag,PAINTS} from './exterior.mjs?v=1';
+import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=12';
+import {loadExterior,tag,PAINTS} from './exterior.mjs?v=2';
 import {multiplayer} from './multiplayer.mjs?v=3';
 import {lobby} from './lobby.mjs?v=1';
 import {touchControls} from './touch.mjs?v=1';
@@ -324,7 +324,8 @@ function sound(){
  const rolling=clamp(car.speed/27,0,1.65);
  layer('road',.33*rolling**.86,.68+.35*rolling,.14);
  // Friction noise precedes a sustained squeal. No high-pitched chirp during minor wheelspin.
- const sliding=car.wheels.reduce((v,w)=>Math.max(v,Math.hypot(w.lat,car.speed*clamp(w.slip,-1,1))),0);
+ // Only tyres touching the ground squeal.
+ const sliding=car.wheels.reduce((v,w)=>w.fz>0?Math.max(v,Math.hypot(w.lat,car.speed*clamp(w.slip,-1,1))):v,0);
  const fade=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
  const rub=fade((sliding-.8)/4.3)*fade((car.speed-1.6)/5.5);
  const hard=fade((sliding-3.1)/6.7)*fade((car.speed-4)/8);

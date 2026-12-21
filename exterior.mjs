@@ -3,6 +3,18 @@
 export const PAINTS=[['Warm silver pearl',0xb4aea8],['Onyx',0x17181b],['Royal blue',0x223a6e],['Burgundy',0x5c1822],['Diamond white',0xeae8e2],['Jade',0x2f5c50],['Sunset',0xc4572c]]
 const PAINT='01   Warm silver pearl',TAIL='Garnet tail lens'
 const AXLES=[[1.29,.7675],[1.29,-.7675],[-1.49,.7575],[-1.49,-.7575]]
+// Wheel wells: the decimated body has open arches you could see into the cabin through.
+// A dark liner arcs over each tyre (radius .34) inside the arch (about .38), from the body skin inward,
+// with a wall on the inner side; the front ones leave room for the steered tyre.
+const WELL={radius:.365,outer:.86,inner:{front:.49,rear:.61},from:-25,to:205}
+function liner(T,inner){
+ const len=WELL.outer-inner,deg=Math.PI/180,span=(WELL.to-WELL.from)*deg
+ const arch=new T.CylinderGeometry(WELL.radius,WELL.radius,len,28,1,true,Math.PI/2-WELL.to*deg,span).translate(0,inner+len/2,0)
+ const wall=new T.CircleGeometry(WELL.radius,28,WELL.from*deg,span).rotateX(Math.PI/2).translate(0,inner,0)
+ const g=new T.BufferGeometry(),parts=[arch.toNonIndexed(),wall.toNonIndexed()]
+ for(const k of ['position','normal'])g.setAttribute(k,new T.Float32BufferAttribute(parts.flatMap(p=>[...p.attributes[k].array]),3))
+ return g
+}
 
 async function unpack(url){
  const [meta,res]=await Promise.all([fetch(url('car.json')).then(r=>r.json()),fetch(url('car.bin')).then(r=>r.arrayBuffer())])
@@ -36,12 +48,14 @@ export async function loadExterior(T,url,renderer,sky){
  }
  shared['Smoked green safety glass'].color.setRGB(.025,.05,.055)
  for(const [part,name,n,ni,off] of meta.parts)parts[part].push([geometry(T,bin,n,ni,off),name])
+ const wells={front:liner(T,WELL.inner.front),rear:liner(T,WELL.inner.rear),material:new T.MeshStandardMaterial({color:0x0b0c0d,roughness:.92,side:T.DoubleSide})}
  return function build(paint){
   const car=new T.Group(),own={[PAINT]:shared[PAINT].clone(),[TAIL]:shared[TAIL].clone()}
   own[PAINT].color.set(paint);own[PAINT].metalness=.45;own[PAINT].roughness=.3
   own[TAIL].emissive.setHex(0xff1508)
   const mesh=(parent,[geo,name])=>{const m=new T.Mesh(geo,own[name]||shared[name]);m.castShadow=!shared[name].transparent;m.receiveShadow=true;parent.add(m)}
   parts.body.forEach(p=>mesh(car,p))
+  for(const [x,y] of AXLES){const well=new T.Mesh(x>0?wells.front:wells.rear,wells.material);well.position.set(x,0,meta.hub[2]);well.scale.y=Math.sign(y);well.receiveShadow=true;car.add(well)}
   // Steer, then mirror the right-hand wheel export for the other side, then spin about the axle.
   const wheels=AXLES.map(([x,y])=>{
    const steer=new T.Group(),side=new T.Group(),spin=new T.Group()
