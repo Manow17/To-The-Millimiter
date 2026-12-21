@@ -7,6 +7,8 @@ const AXLES=[[1.29,.7675],[1.29,-.7675],[-1.49,.7575],[-1.49,-.7575]]
 // A dark liner arcs over each tyre (radius .34), flaring from just clear of it inside to beyond the
 // arch opening (up to .40) at the body skin, so it tucks behind the arch lip. A wall closes the inner side;
 // the front ones leave room for the steered tyre.
+// The body shell is open underneath: a dark floor just above the rocker bottom stops views through it.
+const FLOOR={from:-2.1,to:1.95,half:.76,z:.21}
 const WELL={radius:.365,flare:.43,edge:.405,outer:.865,low:.835,under:35,sill:.2,inner:{front:.49,rear:.61},from:-3,to:183}
 function liner(T,inner,hub){
  const len=WELL.outer-inner,deg=Math.PI/180,span=(WELL.to-WELL.from)*deg
@@ -43,6 +45,18 @@ function geometry(T,bin,n,ni,off){
  g.setIndex(new T.BufferAttribute(n>65535?new Uint32Array(bin.slice(at,at+ni*4)):new Uint16Array(bin,at,ni),1))
  g.computeBoundingSphere();return g
 }
+// Under the rocker panels the paint's arch lip sits 2-3 mm proud of the rocker edge and glints like a
+// gap. Drop those paint triangles; the rocker covers the spot.
+const LIP={reach:.44,top:.56,side:.7}
+function trimLip(g,hub){
+ const p=g.attributes.position,src=g.index.array,keep=[]
+ for(let k=0;k<src.length;k+=3){
+  let x=0,y=0,z=0;for(let j=0;j<3;j++){const i=src[k+j];x+=p.getX(i)/3;y+=p.getY(i)/3;z+=p.getZ(i)/3}
+  const lip=Math.abs(y)>LIP.side&&z<LIP.top&&AXLES.some(([ax])=>Math.hypot(x-ax,z-hub)<LIP.reach)
+  if(!lip)keep.push(src[k],src[k+1],src[k+2])
+ }
+ g.setIndex(keep)
+}
 // Bake the runway sky into a filtered cube map, so paint, chrome and glass reflect the real horizon.
 function probe(T,renderer,sky){
  const target=new T.WebGLCubeRenderTarget(256),scene=new T.Scene(),dome=sky.clone()
@@ -61,15 +75,20 @@ export async function loadExterior(T,url,renderer,sky){
    ...(d.glass?{transparent:true,opacity:name.includes('glass')?.62:.35,depthWrite:false}:{})})
  }
  shared['Smoked green safety glass'].color.setRGB(.025,.05,.055)
- for(const [part,name,n,ni,off] of meta.parts)parts[part].push([geometry(T,bin,n,ni,off),name])
- const wells={front:liner(T,WELL.inner.front,meta.hub[2]),rear:liner(T,WELL.inner.rear,meta.hub[2]),material:new T.MeshStandardMaterial({color:0x0b0c0d,roughness:.92,side:T.DoubleSide})}
+ for(const [part,name,n,ni,off] of meta.parts){const g=geometry(T,bin,n,ni,off);if(part==='body'&&name===PAINT)trimLip(g,meta.hub[2]);parts[part].push([g,name])}
+ const wells={front:liner(T,WELL.inner.front,meta.hub[2]),rear:liner(T,WELL.inner.rear,meta.hub[2]),
+  // The shell is single-sided: shade its inside dark so a slit at a panel edge never shows the world through it.
+  hollow:new T.MeshStandardMaterial({color:0x0b0c0d,roughness:.92,side:T.BackSide}),
+  floor:new T.PlaneGeometry(FLOOR.to-FLOOR.from,2*FLOOR.half).translate((FLOOR.from+FLOOR.to)/2,0,FLOOR.z),material:new T.MeshStandardMaterial({color:0x0b0c0d,roughness:.92,side:T.DoubleSide})}
  return function build(paint){
   const car=new T.Group(),own={[PAINT]:shared[PAINT].clone(),[TAIL]:shared[TAIL].clone()}
   own[PAINT].color.set(paint);own[PAINT].metalness=.45;own[PAINT].roughness=.3
   own[TAIL].emissive.setHex(0xff1508)
   const mesh=(parent,[geo,name])=>{const m=new T.Mesh(geo,own[name]||shared[name]);m.castShadow=!shared[name].transparent;m.receiveShadow=true;parent.add(m)}
   parts.body.forEach(p=>mesh(car,p))
+  for(const [geo,name] of parts.body)if(!shared[name].transparent)car.add(new T.Mesh(geo,wells.hollow))
   for(const [x,y] of AXLES){const well=new T.Mesh(x>0?wells.front:wells.rear,wells.material);well.position.set(x,0,meta.hub[2]);well.scale.y=Math.sign(y);well.receiveShadow=true;car.add(well)}
+  car.add(new T.Mesh(wells.floor,wells.material))
   // Steer, then mirror the right-hand wheel export for the other side, then spin about the axle.
   const wheels=AXLES.map(([x,y])=>{
    const steer=new T.Group(),side=new T.Group(),spin=new T.Group()

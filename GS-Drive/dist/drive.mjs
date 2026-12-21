@@ -3,7 +3,7 @@ import {lighting} from './lighting.mjs?v=5';
 import {createDriver} from './driver.mjs?v=18';
 import * as T from './three.mjs';
 import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=12';
-import {loadExterior,tag,PAINTS} from './exterior.mjs?v=5';
+import {loadExterior,tag,PAINTS} from './exterior.mjs?v=6';
 import {multiplayer} from './multiplayer.mjs?v=3';
 import {lobby} from './lobby.mjs?v=1';
 import {touchControls} from './touch.mjs?v=1';
