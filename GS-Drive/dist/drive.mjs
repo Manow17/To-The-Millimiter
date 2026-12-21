@@ -369,7 +369,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyM'){muted=!muted;sound()}
  if(e.code==='KeyF')fullscreen()
  if(e.code==='KeyN'){panel?.toggle();return}
- if(e.code==='KeyV'){chase.on=!chase.on;chase.ready=false;try{localStorage.setItem('gsDrive.view',chase.on?'1':'0')}catch{}}
+ if(e.code==='KeyV')switchView()
  if(paused&&driving.includes(e.code))pause(false)
  if(!paused){advance();keys[e.code]=1}
 })
@@ -422,6 +422,14 @@ function glance(dt,k,c,m){
 // and your own car as the Blender exterior in your multiplayer paint.
 const chase={on:saved('view',0)===1,ready:false,heading:0,at:new V(),goal:new V(),model:null,paint:-1,loading:false};
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+// A chip in the top-right corner switches views on touch screens (V on a keyboard). It names the other view.
+const viewChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Switch view (V)'});
+viewChip.style.cssText='left:auto;right:14px';viewChip.classList.toggle('idle',!matchMedia('(pointer:coarse)').matches);
+viewChip.onclick=()=>{viewChip.blur();switchView()}
+function switchView(on=!chase.on){
+ chase.on=on;chase.ready=false;viewChip.textContent=on?'Cockpit':'Third person'
+ try{localStorage.setItem('gsDrive.view',on?'1':'0')}catch{}
+}
 function chaseCamera(dt,c){
  const paint=mp.me.paint;
  if(chase.paint!==paint&&!chase.loading){
@@ -509,6 +517,7 @@ async function start(){
  cam.layers.enable(3)
  mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel})
  panel=lobby(mp,PAINTS,{onOpen:()=>pause(true),onClose:()=>pause(false)})
+ const corner=document.createElement('div');corner.className='mp';corner.append(viewChip);document.body.append(corner);switchView(chase.on)
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  draw(.01,input());prev=lastTick=performance.now();setInterval(()=>{advance();sound()},1000/60);requestAnimationFrame(frame)
 }
