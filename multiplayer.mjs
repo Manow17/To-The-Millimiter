@@ -15,10 +15,10 @@ const now=()=>performance.now()/1000
 const saved=(k,d)=>{try{return localStorage.getItem('gsDrive.'+k)??d}catch{return d}}
 const store=(k,v)=>{try{localStorage.setItem('gsDrive.'+k,v)}catch{}}
 
-export function multiplayer({T,world,car,M,Izz,sedan,tag,paints}){
+export function multiplayer({T,world,car,M,Izz,exterior,tag,paints}){
  const rivals=new Map(),listeners=new Set()
  const me={name:saved('name','Driver '+Math.floor(100+Math.random()*900)),paint:Number(saved('paint',0))%paints.length}
- let room=null,code=null,state='offline',error='',timer=0,actions={}
+ let room=null,code=null,state='offline',error='',timer=0,actions={},build=null
  const emit=()=>listeners.forEach(f=>f())
 
  async function library(){
@@ -29,7 +29,8 @@ export function multiplayer({T,world,car,M,Izz,sedan,tag,paints}){
   target=cleanCode(target);if(!target)return
   leave();code=target;state='connecting';error='';me.since=Date.now();emit()
   try{
-   const {joinRoom}=await library()
+   // The networking library and the exterior model load on first use only.
+   const [{joinRoom},make]=await Promise.all([library(),exterior()]);build=make
    if(code!==target)return
    room=joinRoom({appId:APP,identity:'none',maxUsers:MAX},'ttm-'+target)
    actions.pose=room.makeAction('pose');actions.profile=room.makeAction('profile')
@@ -65,9 +66,12 @@ export function multiplayer({T,world,car,M,Izz,sedan,tag,paints}){
   return r
  }
  function dress(r){
-  if(r.model){world.remove(r.model.car);r.model.dispose()}
-  r.model=sedan(T,paints[r.paint][1]);r.label=tag(T,r.name,paints[r.paint][1]);r.model.car.add(r.label);world.add(r.model.car)
+  if(r.model)discard(r)
+  r.model=build(paints[r.paint][1]);r.label=tag(T,r.name,paints[r.paint][1]);r.model.car.add(r.label);world.add(r.model.car)
   r.model.car.visible=r.snaps.length>0
+ }
+ function discard(r){
+  world.remove(r.model.car);r.model.dispose();r.label.material.map.dispose();r.label.material.dispose()
  }
  function introduce(id,data){
   const r=rival(id);if(!data||typeof data!=='object')return
@@ -85,7 +89,7 @@ export function multiplayer({T,world,car,M,Izz,sedan,tag,paints}){
  }
  function drop(id){
   const r=rivals.get(id);if(!r)return
-  world.remove(r.model.car);r.model.dispose();rivals.delete(id);emit()
+  discard(r);rivals.delete(id);emit()
  }
  const pack=s=>({x:s[0],y:s[1],a:s[2],h:s[3],pitch:s[4],roll:s[5],steer:s[6],u:s[7],v:s[8],r:s[9],br:s[10]})
  // Dead reckoning from the newest pose, in world space.
