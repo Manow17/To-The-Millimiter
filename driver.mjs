@@ -1,5 +1,5 @@
 // All distances in this rig are millimetres. The root converts once to cabin metres.
-import {get} from './files.mjs?v=1'
+import {get} from './files.mjs?v=2'
 const {sin,cos,PI,abs,min,max,sqrt,exp}=Math, tau=2*PI
 const clip=(x,l=0,h=1)=>max(l,min(h,x)), smooth=x=>(x=clip(x),x*x*(3-2*x))
 export function gripPose(rotation,side) {

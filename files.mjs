@@ -5,3 +5,8 @@ export async function get(url){
   catch(e){if(wait>2500)throw e;await new Promise(done=>setTimeout(done,wait))}
  }
 }
+// Packed geometry, unpacked on arrival.
+export async function loadBin(url){
+ const raw=await get(url).then(r=>r.arrayBuffer());
+ return new Uint8Array(raw,0,2).join()==='31,139'?new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():raw
+}
