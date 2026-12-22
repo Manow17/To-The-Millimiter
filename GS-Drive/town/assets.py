@@ -381,21 +381,284 @@ def gate():
         for y in(-1.33,1.33):v=b((.62,.1,.6),(0,0,0),'stone',.03);v.matrix_world=Matrix.Translation((3.05*math.cos(th),y,3.4+3.05*math.sin(th)))@Matrix.Rotation(-th,4,'Y')
     b((9.6,3,.35),(0,0,h-.6),'stone',.05);[b((.95,2.7,1.1),(-4.1+1.64*i,0,h+.4),'pietra',.03) for i in range(6)]
 
+# ---- backs of the houses, seen from the country ----
+def window_small():casement(.7,.8,rows=2);surround(.7,.8,f=.09)
+def loggia():
+    """An open gallery of three arches under the eaves, 3.4 x 2.3."""
+    b((3.4,.05,2.3),(0,-1.5,1.15),'stucco',0);b((3.4,1.5,.04),(0,-.75,.0),'terracotta',0);b((3.4,1.5,.04),(0,-.75,2.29),'dark wood',0);[b((.04,1.5,2.3),(s*1.69,-.75,1.15),'stucco',0) for s in(-1,1)];[b((.09,1.45,.12),(x,-.75,2.21),'timber',0) for x in np.linspace(-1.35,1.35,6)]
+    r=.47;line=[(1.7,1.55)]
+    for x in(1.12,0,-1.12):line+=arc(x,1.55,r,0,PI,12)
+    slab([(1.7,2.3),(-1.7,2.3),(-1.7,1.55),*line[:0:-1],(1.7,1.55)],-.24,.02,'stucco');b((3.4,.24,.86),(0,-.12,.43),'stucco',0);b((3.5,.34,.07),(0,-.1,.89),'stone',.012)
+    for x in(-.56,.56):l([(.12,.93),(.12,.98),(.085,1.02),(.075,1.4),(.11,1.46),(.13,1.55)],(x,-.11,0),'stone',n=10)
+    b((.9,.04,1.95),(-.55,-1.46,.98),'dark wood',.01);b((.7,.03,.9),(.75,-1.46,1.35),'window',0);return foliage(np.c_[rng.uniform(.5,1.5,14),rng.uniform(-.2,.05,14),rng.uniform(.95,1.2,14)],.3,3,rng),foliage(np.c_[rng.uniform(-1.5,-.4,12),rng.uniform(-.2,.08,12),rng.uniform(.9,1.15,12)],.28,1,rng)
+def washing_rack(seed):
+    """Iron arms under a window with three lines of washing."""
+    def f():
+        [t([(s*.95,.02,0),(s*.95,.78,.04)],.012,'iron',5) for s in(-1,1)];[t([(s*.95,.02,-.3),(s*.95,.5,.02)],.008,'iron',4) for s in(-1,1)];q=random.Random(seed)
+        for y in(.3,.53,.76):
+            t([(-.95,y,.03),(0,y,.0),(.95,y,.03)],.005,'black',4);x=-.9
+            while x<.55:w,h=q.choice([(.34,.45),(.5,.6),(.26,.3),(.62,.75)]);m=q.choice(['cloth white','cloth white','cloth blue','cloth red','cloth yellow','cloth pink','cloth green']);w=min(w,.92-x);p=q.random()*6;sheet([[(x+w*i/4,y+.03*math.sin(5*i/4+p)*v,.01-h*v) for i in range(5)] for v in(0,.5,1)],m,.006);x+=w+q.uniform(.03,.2)
+    return f
+def ivy_wall():
+    """Ivy over the sloping foot and up the town wall, 6 m wide; z = 0 at the string course."""
+    n=420;x=rng.normal(0,1.35,n);z=-4.5+9*rng.random(n)**.9;keep=abs(x)<3.1*(1-((z+4.5)/10.5)**1.5);x,z=x[keep],z[keep];y=.12+np.interp(z,[-4.5,-1.2,0,.4],[.72,.2,.12,.02])+rng.uniform(0,.24,len(x))
+    [t([(dx*.2,.8,-4.6),(dx*.5,.3,-1.5),(dx*.8,.1,.6),(dx,.08,2.6)],.04,'bark',5) for dx in(-1.1,.1,1.2)];return foliage(np.c_[x,y,z],.62,1,rng,centre=(0,-2.4,-.5),tilt=1.3,colour=(.72,.86,.66))
+def caper():
+    """A tuft that grows out of the joints of the wall."""
+    P=np.c_[rng.normal(0,.3,26),rng.uniform(.03,.34,26),rng.normal(-.2,.27,26)];return foliage(P,.34,1,rng,centre=(0,-.6,.2),tilt=1.2,colour=(.85,1,.75))
+
+# ---- gates and towers: town.py cuts them finer and bakes their light. Out of town is +Y, the road z = 0 ----
+TOWN.update({k:(linear(h),r,0,LAYER[y],0) for k,h,r,y in(('brick','e2f0ea',.92,'brick'),('old brick','c4cfc8',.94,'brick'),('rubble','cfc6b4',.94,'ashlar'),('dark stone','a79c88',.92,'ashlar'),('paving','c9c4b8',.85,'slabs'))})
+def put(o,x=0,y=0,z=0,yaw=0):o.matrix_world=Matrix.Translation((x,y,z))@Matrix.Rotation(yaw,4,'Z')@o.matrix_world;return o
+def soft(o,angle=24):o.data.polygons.foreach_set('use_smooth',[True]*len(o.data.polygons));return sharpen(o,angle)
+def vault(a,spring,crown,n=30):
+    """Arch line from the right springing over the crown to the left: round, flat (low crown) or pointed (high crown)."""
+    h=crown-spring
+    if h>a+.01:R=(a*a+h*h)/(2*a);k=math.asin(h/R);q=[(a-R+R*math.cos(k*i/(n//2)),spring+R*math.sin(k*i/(n//2))) for i in range(n//2+1)];return q+[(-x,z) for x,z in q[-2::-1]]
+    R=(a*a+h*h)/(2*h);k=math.atan2(spring-crown+R,a);return arc(0,crown-R,R,k,PI-k,n)
+def pierced(w,z0,h,line,y0,y1,mat):
+    """A wall 2w wide from z0 up to h with an arch line cut out of it."""
+    a=line[0][0];return soft(slab([(w,z0),(w,h),(-w,h),(-w,z0),(-a,z0),*line[::-1],(a,z0)],y0,y1,mat))
+def rim(line,y,wide,deep=.16,n=17,mats=('stone',),long=0,r=.03):
+    """Cut stones around an arch line; every other one may be longer."""
+    P=np.array(line);s=np.r_[0,np.cumsum(np.hypot(*np.diff(P,axis=0).T))];at=lambda m:np.array([np.interp(m,s,P[:,k]) for k in(0,1)]);g=s[-1]/n
+    for i in range(n):
+        m=g*(i+.5);d=at(m+g*.4)-at(m-g*.4);d/=np.hypot(*d);o=np.array((d[1],-d[0]));w=wide+(long if i%2==0 else 0);x,z=at(m)+o*w/2;b((w,deep,g*1.0+w/9),(0,0,0),mats[i%len(mats)],r).matrix_world=Matrix.Translation((x,y,z))@Matrix.Rotation(-math.atan2(o[1],o[0]),4,'Y')
+def quoins(x,y,z0,z1,mat='stone',s=1,w=.62,deep=.16,h=.44):   # rounded only where you pass close by
+    """Corner stones up an edge at x, long and short in turn; s says which way they reach."""
+    n=max(1,round((z1-z0)/h));[b((w*(1 if i%2 else .62),deep,(z1-z0)/n-.025),(x+s*w*(1 if i%2 else .62)/2,y,z0+(i+.5)*(z1-z0)/n),mat,.025*(z1<3)) for i in range(n)]
+def footing(w,d,out=1.5,mat='rubble',top=-.3,bottom=-9.5):
+    """Sloping foundation under a block 2w x 2d, down into the hillside."""
+    V=[(x*(w+o),y*(d+o),z) for z,o in((bottom,out),(top,0)) for x,y in((-1,-1),(1,-1),(1,1),(-1,1))];mesh('foot',V,[(i,(i+1)%4,(i+1)%4+4,i+4) for i in range(4)]+[(4,5,6,7)],mat,False)
+def drum(profile,n,layer,colour,at=(0,0),step=1.25):
+    """Round masonry: a profile [(radius, z)...] turned about a post, courses kept level."""
+    T=TILE[LAYER[layer]];q=np.linspace(0,2*PI,n+1);big=max(r for r,_ in profile);C,N,U=[],[],[]
+    for (r0,z0),(r1,z1) in zip(profile,profile[1:]):
+        m=max(1,math.ceil(math.hypot(r1-r0,z1-z0)/step));k=np.array((z1-z0,-(r1-r0)));k=k/np.hypot(*k)
+        for i in range(m):
+            (ra,za),(rb,zb)=((r0+(r1-r0)*f,z0+(z1-z0)*f) for f in(i/m,(i+1)/m))
+            for a,d in zip(q,q[1:]):
+                ring=((a,ra,za),(d,ra,za),(d,rb,zb),(a,rb,zb));C.append([(at[0]+r*math.cos(v),at[1]+r*math.sin(v),z) for v,r,z in ring]);N.append([(math.cos(v)*k[0],math.sin(v)*k[0],k[1]) for v,_,_ in ring]);U.append([(v*big/T,-z/T) if abs(k[0])>.3 else (r*math.cos(v)/T,r*math.sin(v)/T) for v,r,z in ring])
+    return quads(C,N,U,layer,colour,.92)
+ASHLAR,RUBBLE,BRICK=linear('d6ccb8'),linear('c6bca8'),linear('dfeee8')
+def tiles(A,B,C,D,step=1.7):
+    """A roof slope: eaves from A to B, top edge from D to C, with the tile rows running down it."""
+    A,B,C,D=(np.array(p,float) for p in(A,B,C,D));T=TILE[LAYER['roof']];w=np.linalg.norm(B-A);h=np.linalg.norm((C+D)/2-(A+B)/2);n,m=max(1,round(w/step)),max(1,round(h/step));k=np.cross(B-A,(C+D)/2-A);k/=np.linalg.norm(k);p=lambda f,g:(A+(B-A)*f)*(1-g)+(D+(C-D)*f)*g;x=(B-A)/w
+    F=[(i/n,(i+1)/n,j/m,(j+1)/m) for i in range(n) for j in range(m)];Q=[[p(a,c),p(d,c),p(d,e_),p(a,e_)] for a,d,c,e_ in F];return quads(Q,[k]*len(Q),[[((v-A)@x/T,-g*h/T) for v,g in zip(q,(c,c,e_,e_))] for q,(a,d,c,e_) in zip(Q,F)],'roof',(.96,.93,.90),.9)
+def hip(w,d,z,h,over=.45,ridge=0):
+    """Hipped roof over a block 2w x 2d; ridge is half its length."""
+    W,D=w+over,d+over;P=[(-W,-D,z),(W,-D,z),(W,D,z),(-W,D,z)];L,M=(-ridge,0,z+h),(ridge,0,z+h);b((2*W,2*D,.1),(0,0,z-.05),'timber',.01);[t([p,q],.1,'terracotta',6) for p,q in zip(P,(L,M,M,L))];ridge and t([L,M],.11,'terracotta',6)
+    [b((.1,.34,.12),(x,s*(D-.18),z-.15),'timber',0) for x in np.arange(-W+.3,W,.7) for s in(-1,1)];return [tiles(P[0],P[1],M,L),tiles(P[1],P[2],M,M),tiles(P[2],P[3],L,M),tiles(P[3],P[0],L,L)]
+def spire(r,z,h,n=24,at=(0,0)):
+    """Tiled cone with a stone eaves ring."""
+    T=TILE[LAYER['roof']];q=np.linspace(0,2*PI,n+1);C,N,U=[],[],[];s=math.hypot(r,h)
+    for a,d in zip(q,q[1:]):
+        for f,g in((0,.36),(.36,.7),(.7,1)):ring=((a,f),(d,f),(d,g),(a,g));C.append([(at[0]+r*(1-k)*math.cos(v),at[1]+r*(1-k)*math.sin(v),z+h*k) for v,k in ring]);N.append([(math.cos(v)*h/s,math.sin(v)*h/s,r/s) for v,_ in ring]);U.append([(v*r/T,-k*s/T) for v,k in ring])
+    l([(r-.5,-.22),(r-.12,-.2),(r+.02,-.08),(r+.02,.0)],(*at,z),'stone',n=24);l([(0,h-.1),(.16,h-.1),(.1,h+.12),(.17,h+.3),(0,h+.5)],(*at,z),'terracotta',n=10);return quads(C,N,U,'roof',(.96,.93,.90),.9)
+def merlon(x,y,z,yaw=0,style='plain',mat='pietra',w=1.05,h=1.15,deep=.44):
+    if style=='swallow':return put(slab([(-w/2,0),(w/2,0),(w/2,h+.32),(w*.3,h+.2),(0,h-.22),(-w*.3,h+.2),(-w/2,h+.32)],-deep/2,deep/2,mat),x,y,z,yaw)
+    put(b((w,deep,h),(0,0,h/2),mat,0),x,y,z,yaw);put(slab([(-deep/2-.05,0),(deep/2+.05,0),(deep/2+.05,.07),(0,.22),(-deep/2-.05,.07)],-w/2-.04,w/2+.04,'stone'),x,y,z+h,yaw+PI/2)
+def bracket(w,out,h,mat='stone'):
+    """Stepped stone corbel, wall face at y = 0, top at z = 0."""
+    return put(slab([(0,0),(0,-h),(out*.28,-h*.94),(out*.34,-h*.62),(out*.62,-h*.56),(out*.68,-h*.26),(out,-h*.2),(out,0)],-w/2,w/2,mat),yaw=PI/2)
+def bay(w,out,h,mat):
+    """Little arch between two corbels, carrying the parapet."""
+    r=(w-.24)/2;return slab([(w/2,0),(w/2,h),(-w/2,h),(-w/2,0),*arc(0,0,r,0,PI,8)[::-1]],0,out,mat)
+def crown(w,d,z,out=.55,style='plain',mat='pietra',gap=.95,top=.95,arches='stone'):
+    """Corbelled battlements around a block 2w x 2d, starting at z."""
+    b((2*w,2*d,.9),(0,0,z+.4),mat,0)
+    for yaw,W,D in((0,w,d),(PI/2,d,w),(PI,w,d),(-PI/2,d,w)):
+        def side():
+            L=2*(W+out);n=round(L/gap);g=L/n
+            for i in range(n):
+                x=-L/2+g*i;put(bay(g,out,.55,mat),x+g/2,D,z+.3);0<i<n and abs(x)<W-.1 and put(bracket(.24,out*.97,.72,arches),x,D,z+.33)
+            b((L,.4,top),(0,D+out-.2,z+.95+top/2),mat,0);m=max(2,round(L/2.05));g=(L-1.05)/(m-1);[merlon(-L/2+.525+g*i,D+out-.22,z+.95+top,0,style,mat) for i in range(m-1)]
+        group(side,yaw=yaw)
+    b((2*(w+out)+.14,2*(d+out)+.14,.15),(0,0,z+.9),'stone',.03)
+def crown_round(r,z,out=.55,style='plain',mat='pietra',layer='ashlar',colour=None,top=.95,n=None,at=(0,0),arches='stone'):
+    n=n or round(2*PI*r/.95);g=2*PI*(r+out*.55)/n;x=[drum([(r,z),(r,z+.85)],36,layer,ASHLAR if colour is None else colour,at),drum([(r+out,z+.8),(r+out,z+.95+top),(r+out-.4,z+.95+top),(r+out-.4,z+.9)],36,layer,ASHLAR if colour is None else colour,at)]
+    for i in range(n):q=2*PI*i/n;put(bay(g,out,.55,mat),*(at[k]+(r-.02)*f(q) for k,f in enumerate((math.cos,math.sin))),z+.3,q-PI/2);q+=PI/n;put(bracket(.24,out*.97,.72,arches),*(at[k]+(r-.03)*f(q) for k,f in enumerate((math.cos,math.sin))),z+.33,q-PI/2)
+    l([(0,.82),(r+out+.07,.82),(r+out+.07,.97),(0,.97)],(*at,z),'stone',n=36);m=round(2*PI*(r+out)/2.0);[merlon(at[0]+(r+out-.22)*math.cos(q),at[1]+(r+out-.22)*math.sin(q),z+.95+top,q-PI/2,style,mat,.98) for q in 2*PI*np.arange(m)/m];return x
+def slit(x,y,z,yaw=0,h=1.25):
+    """Arrow slit in its stone frame. Parts meet but never sink into each other: a buried corner would bake black."""
+    def f():[b((.2,.14,h-.01),(s*.17,.0,0),'stone',.02) for s in(-1,1)];[b((.54,.14,.2),(0,0,s*(h/2+.1)),'stone',.02) for s in(-1,1)];b((.16,.03,h),(0,.012,0),'shade',0)
+    group(f,(x,y,z),yaw)
+def holes(xs,zs,y,yaw=0):
+    """Putlog holes left by the builders' scaffolding."""
+    def f():[b((.2,.05,.2),(x,y,z),'shade',0) for x in xs for z in zs];[b((.28,.09,.07),(x,y,z-.13),'dark stone',0) for x in xs for z in zs]
+    group(f,yaw=yaw)
+def bifora(x,y,z,yaw=0,w=1.7,h=2.3):
+    """Two-light window under a round arch."""
+    def f():
+        a=arc(0,h-w/2,w/2,0,PI,16);o=w/2+.24;slab([(o,0),(o,h-w/2),*arc(0,h-w/2,o,0,PI,16)[1:],(-o,0),(-w/2,0),*a[::-1],(w/2,0)],-.05,.12,'stone');b((w,.03,h),(0,.0,h/2),'window',0);r=w/4-.05
+        slab([(w/2,h-w*.62),(w/2,h-w/2),*a[1:],(-w/2,h-w*.62),*arc(-w/4,h-w*.62,r,0,PI,8)[::-1],*arc(w/4,h-w*.62,r,0,PI,8)[::-1]],.0,.08,'stone');l([(.09,.0),(.06,.08),(.055,h-w*.62-.16),(.1,h-w*.62)],(0,.06,0),'stone',n=10);b((w+.75,.3,.14),(0,.08,-.07),'stone',.03);l([(.14,.03),(.14,.09),(.08,.09)],(0,.0,h-.42),'dark stone','Y',12)
+    group(f,(x,y,z),yaw)
+def crest(x,y,z,yaw=0,s=1.):
+    """Coat of arms: a shield with three balls and a band, a crown above it, in a moulded frame."""
+    def f():
+        b((1.73*s,.1,2.44*s),(0,.0,.105*s),'pietra',0);[b((.16*s,.2,2.45*s),(k*.95*s,.04,.105*s),'stone',.03) for k in(-1,1)];b((2.3*s,.3,.16*s),(0,.06,1.42*s),'stone',.04);b((2.2*s,.26,.14*s),(0,.05,-1.2*s),'stone',.04)
+        slab([(-.6*s,.7*s),(-.6*s,-.1*s),*[(.6*s*math.cos(q),-.1*s+.85*s*math.sin(q)) for q in np.linspace(PI,2*PI,11)[1:-1]],(.6*s,-.1*s),(.6*s,.7*s),(0,.62*s)],.03,.16,'stone')
+        o=b((1.35*s,.06,.2*s),(0,0,0),'red',.02);o.matrix_world=Matrix.Translation((0,.17,.08*s))@Matrix.Rotation(.55,4,'Y');[e((.24*s,.18,.24*s),(px*s,.17,pz*s),'brass',10) for px,pz in((-.3,-.35),(.3,.45),(.12,-.55))]
+        slab([(-.5*s,.82*s),(.5*s,.82*s),(.58*s,1.2*s),(.29*s,1.02*s),(0,1.26*s),(-.29*s,1.02*s),(-.58*s,1.2*s)],.03,.14,'stone')
+    group(f,(x,y,z),yaw)
+def dial(x,y,z,r,yaw=0):
+    """Clock face in a stone ring, hands painted on the picture."""
+    def f():
+        l([(r*.97,-.02),(r*1.16,-.02),(r*1.2,.1),(r*1.08,.16),(r*.97,.1)],(x,y,z),'stone','Y',32);s=np.linspace(0,2*PI,25)[:-1];p=poster(11);u,v=(p[0]+p[2])/2,(p[1]+p[3])/2;k=(p[2]-p[0])/2;A=[(x-r*math.cos(a),y+.05,z+r*math.sin(a)) for a in s];U=[(u+k*math.cos(a),v-k*math.sin(a)) for a in s]
+        return [np.array([[A[0],A[i],A[i+1],A[i+2]] for i in range(1,22,2)]),[[U[0],U[i],U[i+1],U[i+2]] for i in range(1,22,2)]]
+    P,U=group(f,yaw=yaw);m=np.array(Matrix.Rotation(yaw,3,'Z'));return quads(P@m.T,[m@(0,1,0)]*11,U,'posters')
+def flag(x,y,z,m0='cloth red',m1='cloth yellow'):
+    c(.05,3.6,(x,y,z+1.8),'timber',n=8);e((.2,.2,.2),(x,y,z+3.7),'brass',10);wave=lambda i,j:(x+.06+1.7*i/8,y+.13*math.sin(i*.95+j*.4)*i/5,z+3.45-.5*j-.03*i);[sheet([[wave(i,j+k*.5) for i in range(9)] for k in(0,1,2)],m,.008) for j,m in((0,m0),(1,m1))]
+def gate_leaves(a,line,y,mat='dark wood'):
+    """The town's oak gate, two leaves folded back along the passage walls."""
+    P=np.array(line);n=len(P)//2
+    for s in(-1,1):
+        top=[(y-(a-x),z-.08) for x,z in line[:n+1]];k=s*(a+.36);put(slab([(y-a,.06),(y,.06),*top],-.06,.06,mat),k,yaw=PI/2)
+        for z in(.7,1.9,3.1,4.3):
+            y0=y if z<line[0][1] else y-(a-float(np.interp(z+.1,P[:n+1,1],P[:n+1,0])));b((.05,y0-(y-a)-.12,.12),(k-s*.08,(y0+y-a)/2,z),'iron',.012);[e((.09,.1,.1),(k-s*.1,q,z+.28),'iron',6) for q in np.arange(y-a+.3,y0-.15,.55)]
+def passage(w,y0,y1,front,back,mat,hall=4.3,top=7.9):
+    """Gateway through a block 2w wide: an outer arch, a taller hall with the oak leaves, an inner arch."""
+    room=vault(hall,5.7,7.3,20);pierced(w,-1,top,front,y1-1.25,y1,mat);pierced(w-.1,-1,top,room,y0+1,y1-1.25,'old brick');pierced(w,-1,top,back,y0,y0+1,mat);[b((.2,y1-y0-2.25,top+1),(s*(w-.1),(y0+y1-.25)/2,top/2-.5),mat,0) for s in(-1,1)];gate_leaves(3.8,front,y1-1.3)
+    for y in np.linspace(y0+1.35,y1-1.6,3):pierced(hall+.12,5.2,7.55,vault(hall-.28,5.55,7.02,20),y-.2,y+.2,'stone')
+    t([(0,(y0+y1)/2,7.3),(0,(y0+y1)/2,6.75)],.012,'iron',5);lantern((0,(y0+y1)/2,6.1),1.2)
+def gate_tower():
+    """West: a tall square gate tower with machicolations."""
+    w,y0,y1=7.,-3.4,3.4;L=vault(3.8,2.2,6.0,36);passage(w,y0,y1,L,L,'pietra');footing(w+.25,3.65);b((2*w,y1-y0,6.3),(0,0,11.0),'pietra',.03);x=[]
+    for s in(-1,1):   # sloping plinth beside the road, front and back
+        for y,k in((y1,1),(y0,-1)):put(slab([(0,-1.2),(.42,-1.2),(.34,.25),(.12,1.5),(0,1.56)],-1.6,1.6,'dark stone'),s*5.42,y,0,PI/2 if k>0 else -PI/2)
+        put(slab([(0,-1.2),(.42,-1.2),(.34,.25),(.12,1.5),(0,1.56)],-3.5,3.5,'dark stone'),s*w,0,0,0 if s>0 else PI)
+    for y,k in((y1+.03,0),(y0-.03,PI)):
+        def face():
+            rim(L,y1+.03,.72,.2,21,('stone','pietra'),.22);b((.62,.42,1.15),(0,y1+.1,6.55),'stone',.05);quoins(3.8,y1+.03,.0,2.2,s=1);quoins(-3.8,y1+.03,.0,2.2,s=-1);b((2*w+.3,.3,.26),(0,y1+.06,7.95),'stone',.05);b((2*w+.24,.22,.18),(0,y1+.05,13.2),'stone',.04);[quoins(s*w,y1+.02,1.6,13.1,'stone',-s,.7,.1) for s in(-1,1)]
+        group(face,yaw=k)
+    crest(0,y1+.04,9.85);[b((.3,.1,2.3),(s*1.75,y1+.0,9.3),'shade',0) for s in(-1,1)];[b((.1,.18,2.5),(s*1.75+k*.2,y1+.03,9.3),'stone',.015) for s in(-1,1) for k in(-1,1)];[b((.62,.26,.2),(s*1.75,y1+.05,z),'stone',.02) for s in(-1,1) for z in(8.1,10.55)]
+    [bifora(s*4.35,y1,9.6) for s in(-1,1)];[bifora(k,y0,9.7,PI) for k in(-4.2,0,4.2)];[slit(s*5.35,y1+.02,4.4) for s in(-1,1)];[slit(s*w,0,z,-s*PI/2) for s in(-1,1) for z in(4.8,10.6)];holes(np.array((-6.2,-2.9,2.9,6.2)),(12.6,),y1+.0);holes((-6.2,-2.1,2.1,6.2),(8.9,12.6),y1,PI)
+    crown(w,3.4,13.9,.62);x+=hip(4.6,2.2,17.2,1.9,.5,2.2);b((9.2,4.4,2.6),(0,0,15.9),'brick',.02);[b((.8,.06,.9),(k,s*2.2,16.4),'window',0) for k in(-3,0,3) for s in(-1,1)];flag(5.9,2.6,15.8)
+    [group(wall_lamp,(s*5.4,y0,4.3),PI) for s in(-1,1)];return x
+def gate_twin():
+    """East: a pointed arch between two round towers under tiled cones."""
+    L=vault(3.8,2.1,6.3,36);w=7.2;y0,y1=-3.3,2.5;passage(w,y0,y1,L,L,'pietra',top=8.);footing(w,2.9);b((2*w,y1-y0,2.4),(0,-.4,9.1),'brick',.02);x=[]
+    for s in(-1,1):
+        at=(s*7.35,1.1);x+=[drum([(5.0,-9.5),(4.05,-2.4),(3.62,0),(3.5,1.2)],32,'ashlar',RUBBLE,at),drum([(3.5,1.2),(3.5,7.7)],32,'ashlar',ASHLAR,at),drum([(3.5,7.7),(3.5,11.2)],32,'brick',BRICK,at)];l([(3.45,0),(3.62,.04),(3.72,.16),(3.62,.28),(3.45,.32)],(*at,7.55),'stone',n=32);l([(3.45,0),(3.7,.05),(3.76,.16),(3.6,.26),(3.45,.3)],(*at,1.05),'stone',n=32)
+        x+=crown_round(3.5,11.,.5,mat='brick',layer='brick',colour=BRICK,at=at);x+=[drum([(2.75,11.9),(2.75,14.6)],24,'brick',BRICK,at),spire(3.15,14.7,3.3,24,at)]
+        for q in(PI/2,PI/2-s*.95,PI/2-s*1.75):slit(at[0]+3.5*math.cos(q),at[1]+3.5*math.sin(q),4.2,q-PI/2);slit(at[0]+3.5*math.cos(q),at[1]+3.5*math.sin(q),9.4,q-PI/2,1)
+        for q in np.arange(6)*PI/3+.3:put(b((.5,.08,.8),(0,0,0),'window',.0),at[0]+2.75*math.cos(q),at[1]+2.75*math.sin(q),13.4,q-PI/2)
+    for y,k in((y1,0),(-y0,PI)):
+        def face():rim(L,y+.03,.6,.18,23,('stone','brick'),.0);rim([(p*1.18,2.1+(z-2.1)*1.165) for p,z in L],y+.05,.14,.24,25,('stone',));quoins(3.8,y+.03,0,2.1,s=1,w=.5);quoins(-3.8,y+.03,0,2.1,s=-1,w=.5);b((14.4,.26,.2),(0,y+.04,8.0),'stone',.04);b((14.4,.24,.16),(0,y+.04,10.25),'stone',.04)
+        group(face,yaw=k)
+    crest(0,y1+.04,9.2,s=.62);[slit(s*2.6,y1+.02,9.1,h=.9) for s in(-1,1)]
+    for yaw,y in((0,y1),(PI,-y0)):
+        def top():b((14.4,.42,.9),(0,y-.21,10.75),'brick',0);[merlon(q,y-.21,11.2,0,'swallow','brick') for q in(np.linspace(-2.7,2.7,4) if yaw==0 else np.linspace(-6.5,6.5,8))]
+        group(top,yaw=yaw)
+    b((14.3,5.6,.16),(0,-.4,10.3),'paving',0);[bifora(q,y0,8.4,PI,1.1,1.5) for q in(-3,0,3)];holes((-6.3,-4.6,4.6,6.3),(3.2,5.2,7.2),-y0,PI);[group(wall_lamp,(s*5.6,y0,4.3),PI) for s in(-1,1)];flag(-6.3,-2.2,10.3,'cloth green','cloth white');return x
+def gate_clock():
+    """North: a plain brick gate with stone bands, a clock over the arch and a bell on the ridge."""
+    w,d=6.7,2.6;L=vault(3.8,2.2,6.05,36);passage(w,-d,d,L,L,'brick',top=7.7);footing(w,d);b((2*w,2*d,2.7),(0,0,9.05),'brick',.02);x=[]
+    for yaw in(0,PI):
+        def face():
+            rim(L,d+.04,.62,.2,19,('stone',),.3);b((.7,.36,1.05),(0,d+.1,6.6),'stone',.05)
+            for s in(-1,1):   # rusticated pilasters
+                [b((1.25 if i%2 else 1.05,.3,.5),(s*5.75,d+.08,.3+i*.54),'stone',.05) for i in range(13)];b((1.5,.44,.3),(s*5.75,d+.12,7.42),'stone',.05);b((1.6,.44,.5),(s*5.75,d+.1,-.05),'stone',.05);quoins(s*3.8,d+.04,.0,2.2,s=s,w=.6)
+            b((2*w+.3,.5,.34),(0,d+.12,7.75),'stone',.06);b((2*w+.1,.24,.3),(0,d+.05,7.42),'stone',.03);[b((.26,.4,.2),(q,d+.08,10.2),'stone',.02) for q in np.linspace(-6.4,6.4,17)];b((2*w+.5,.7,.22),(0,d+.1,10.42),'stone',.05)
+            slab([(-1.59,10.54),(1.59,10.54),(1.59,12.03),(1.35,12.21),(1.1,13.0),(0,13.35),(-1.1,13.0),(-1.35,12.21),(-1.59,12.03)],d-.5,d+.12,'stucco');[l([(0,0),(.2,0),(.12,.1),(.24,.34),(.2,.52),(0,.62)],(s*1.68,d-.18,12.12),'stone',n=10) for s in(-1,1)];[b((.3,.72,1.49),(s*1.75,d-.18,11.285),'stone',.03) for s in(-1,1)];b((4.1,.8,.16),(0,d-.18,12.12),'stone',.03)
+        group(face,yaw=yaw);x.append(dial(0,d+.12,11.35,.78,yaw))
+    crest(0,d+.03,9.05,s=.8);[bifora(s*3.4,d,8.25,0,1.2,1.7) for s in(-1,1)];[bifora(s*3.2,-d,8.25,PI,1.2,1.7) for s in(-1,0,1)];x+=hip(w,d,10.55,1.35,.55,w-d);[b((13.2,.5,.3),(0,s*(d-.1),10.45),'timber',0) for s in(-1,1)]
+    slab([(.95,11.3),(.95,14.6),(0,15.35),(-.95,14.6),(-.95,11.3),(-.5,11.3),(-.5,12.6),*arc(0,13.6,.5,0,PI,12)[::-1],(.5,12.6),(.5,11.3)],-.28,.28,'brick');b((1.05,.56,1.3),(0,0,11.95),'brick',0);slab([(-1.2,14.55),(-1.15,14.45),(0,15.35),(1.15,14.45),(1.2,14.55),(0,15.52)],-.42,.42,'terracotta')
+    l([(.0,13.72),(.09,13.72),(.13,13.6),(.2,13.3),(.3,13.05),(.33,13.0),(0,13.02)],(0,0,0),'copper',n=16);t([(-.5,0,13.78),(.5,0,13.78)],.04,'iron',6);t([(0,0,15.4),(0,0,16.5)],.03,'iron',5);t([(-.26,0,16.15),(.26,0,16.15)],.025,'iron',5);[group(wall_lamp,(s*4.75,-d-.02,4.6),PI) for s in(-1,1)];holes((-6.2,-2,2,6.2),(9.7,),d);return x
+def tower_round():
+    """South-west bastion: broad, battered, with a machicolated crown."""
+    r=4.9;x=[drum([(r+1.6,-9.5),(r+.75,-4),(r+.15,-.6),(r,.2)],40,'ashlar',RUBBLE),drum([(r,.2),(r,8.)],40,'ashlar',ASHLAR)];[l([(r-.05,0),(r+.14,.05),(r+.22,.16),(r+.12,.28),(r-.05,.32)],(0,0,z),'stone',n=40) for z in(.05,5.6)];x+=crown_round(r,7.7,.65)
+    for q in np.arange(9)*2*PI/9+.2:slit(r*math.cos(q),r*math.sin(q),2.9,q-PI/2)
+    for q in np.arange(7)*2*PI/7+.5:slit(r*math.cos(q),r*math.sin(q),6.7,q-PI/2,1.)
+    for q in np.arange(16)*PI/8:
+        for z,k in((1.6,0),(4.5,.2)):put(b((.2,.06,.2),(0,0,0),'shade',0),r*math.cos(q+k),r*math.sin(q+k),z,q+k-PI/2)
+    x+=[drum([(1.5,8.5),(1.5,11.4)],16,'brick',BRICK,(-2.3,1.2)),spire(1.8,11.4,1.5,16,(-2.3,1.2))];flag(1.6,-.8,8.6);return x
+def tower_house():
+    """South-east: a square tower turned dwelling, with an open belvedere under its tiled roof."""
+    w=3.7;footing(w,w,1.7);b((2*w,2*w,9.4),(0,0,4.4),'pietra',.03);b((2*w,2*w,3.),(0,0,10.5),'brick',.02);x=[];[b((2*w+.3,2*w+.3,.24),(0,0,z),'stone',.05) for z in(.15,9.1,12.05)]
+    for q in range(4):
+        def side():
+            L=[(w,12.1),(w,15.),(-w,15.),(-w,12.1)]
+            for k in(-1,0,1):L+=[(k*2.25-.85,12.1),*arc(k*2.25,13.6,.85,0,PI,12)[::-1],(k*2.25+.85,12.1)]
+            slab(L,w-.5,w-.02,'brick');b((.56,.56,2.95),(w-.28,w-.28,13.55),'brick',0);b((2*w-.6,.2,.85),(0,w-.2,12.5),'brick',0);b((2*w-.5,.34,.1),(0,w-.2,12.97),'stone',.02);[quoins(s*w,w+.01,.4,12.,'stone',-s,.66,.1) for s in(-1,1)]
+            for k in(-1,0,1):rim(arc(k*2.25,13.6,.85,0,PI,16),w+.02,.2,.1,11,('stone',),r=0)
+        group(side,yaw=q*PI/2);group(lambda:(bifora(0,w,9.45,0,1.3,1.9),slit(0,w+.02,3.2)),yaw=q*PI/2)
+        def dovecote():[b((.2,.06,.24),(-1.35+.45*i,w,7.1+.42*j),'shade',0) for i in range(7) for j in range(2)];b((3.6,.24,.1),(0,w+.05,6.85),'stone',.02);b((3.6,.2,.1),(0,w+.05,8.),'stone',.02)
+        q in(1,2) or group(dovecote,yaw=q*PI/2)
+    b((2*w-.2,2*w-.2,.12),(0,0,12.1),'terracotta',0);b((2*w-.3,2*w-.3,.1),(0,0,14.95),'dark wood',0);x+=hip(w,w,15.1,1.9,.7);b((.6,.6,1.3),(1.4,1.2,16.2),'brick',.02);b((.75,.75,.1),(1.4,1.2,16.9),'stone',.02);return x
+def tower_slim():
+    """North-east: a slender watch tower with swallow-tailed merlons."""
+    w=2.75;footing(w+.2,w+.2,1.6);b((2*w,2*w,13.6),(0,0,6.6),'pietra',.03);b((2*w,2*w,5),(0,0,15.8),'brick',.02);[b((2*w+.26,2*w+.26,.22),(0,0,z),'stone',.05) for z in(.1,7.1,13.3)]
+    for q in range(4):put(slab([(0,-1.3),(.45,-1.3),(.34,.2),(.1,1.7),(0,1.8)],-w-.1,w+.1,'dark stone'),*[(w,0),(0,w),(-w,0),(0,-w)][q],0,q*PI/2);group(lambda:(bifora(0,w,14.4,0,1.3,2.),slit(0,w+.02,4.2),slit(0,w+.02,9.8)),yaw=q*PI/2);holes((-1.9,1.9),(3,5.6,8.4,11.2),w,q*PI/2)
+    crown(w,w,17.9,.55,'swallow','brick');flag(1.6,1.6,18.9);return []
+def tower_octagon():
+    """North-west: eight sides, banded in brick and stone, with a low tiled roof behind its battlements."""
+    r=4.5;n=8;x=[];turn=PI/8
+    for z0,z1,m in((.2,2.6,'pietra'),(2.6,3.2,'brick'),(3.2,5.6,'pietra'),(5.6,6.2,'brick'),(6.2,8.9,'pietra')):put(l([(r,z0),(r,z1)],(0,0,0),m,n=8),yaw=turn)
+    put(l([(r+1.7,-9.5),(r+.7,-3.6),(r+.12,-.5),(r+.05,.2)],(0,0,0),'rubble',n=8),yaw=turn);[put(l([(r-.05,0),(r+.18,.04),(r+.22,.18),(r-.05,.26)],(0,0,z),'stone',n=8),yaw=turn) for z in(.08,7.9)];h=r*math.cos(turn)
+    for q in np.arange(8)*PI/4:
+        def side():
+            g=2*(r+.5)*math.sin(turn)/4;[put(bay(g,.5,.5,'pietra'),-1.5*g+g*i,h-.02,8.35) for i in range(4)];[put(bracket(.24,.48,.7),-g+g*i,h-.03,8.4) for i in range(3)];L=2*(r+.55)*math.sin(turn);b((L,.4,1.),(0,h+.3,9.35),'pietra',0);b((L+.05,.6,.14),(0,h+.24,8.9),'stone',.02);[merlon(k*L*.27,h+.28,9.85,0,'plain','brick',.95) for k in(-1,1)];slit(0,h+.02,4.4) if round(q/(PI/4))%2==0 else slit(0,h+.02,6.95,h=1.)
+        group(side,yaw=q)
+    c(r+.4,.12,(0,0,8.92),'paving',n=24);x.append(spire(3.2,9.7,1.7,24));x.append(drum([(2.9,8.9),(2.9,9.7)],24,'brick',BRICK));return x
+def tower_brick():
+    """Along the straight runs: a lower round tower, its upper half rebuilt in brick."""
+    r=3.6;x=[drum([(r+1.5,-9.5),(r+.7,-4),(r+.14,-.6),(r,.2)],32,'ashlar',RUBBLE),drum([(r,.2),(r,4.6)],32,'ashlar',ASHLAR),drum([(r,4.6),(r,7.)],32,'brick',BRICK)];[l([(0,0),(r+.14,.0),(r+.22,.13),(r+.12,.26),(0,.26)],(0,0,z),'stone',n=36) for z in(.05,4.5)]
+    x+=crown_round(r,6.6,.5,mat='brick',layer='brick',colour=BRICK);[slit(r*math.cos(q),r*math.sin(q),2.6,q-PI/2) for q in(.5,PI/2,PI-.5)];[slit(r*math.cos(q),r*math.sin(q),5.7,q-PI/2,.8) for q in(1.05,PI-1.05)];return x
+def tower_bastion():
+    """West: a low five-sided bastion with a tiled guard house on top."""
+    P=[(-4.4,-2.2),(4.4,-2.2),(4.4,1.8),(0,5.4),(-4.4,1.8)];x=[]
+    def prism(z0,z1,o0,o1,mat):
+        q=np.array(P);k=lambda o:q*(1+o/4.6);V=[(*p,z0) for p in k(o0)]+[(*p,z1) for p in k(o1)];return mesh('prism',V,[(i,(i+1)%5,(i+1)%5+5,i+5) for i in range(5)]+[(5,6,7,8,9)],mat,False)
+    prism(-9.5,.15,1.7,0,'rubble');prism(.1,.36,.2,.2,'stone');prism(.3,5.4,0,0,'pietra');prism(5.4,5.65,.25,.25,'stone');prism(5.6,6.6,.12,.12,'brick')
+    for p,q in zip(P,P[1:]+P[:1]):
+        p,q=np.array(p)*1.026,np.array(q)*1.026;d=q-p;L=np.hypot(*d);yaw=math.atan2(d[1],d[0]);n=max(2,round(L/2.));inn=np.array((-d[1],d[0]))/L*.24;[merlon(*(p+d*(i+.5)/n+inn),6.6,yaw,'plain','brick') for i in range(n)];o=np.array((d[1],-d[0]))/L;m=(p+q)/2/1.026
+        if m[1]>-2:slit(*(m+o*.02),2.7,math.atan2(o[1],o[0])-PI/2)
+    b((5.6,3.4,2.4),(0,-.1,7.7),'stucco',.02);x+=hip(2.8,1.7,8.95,1.25,.5,1.2);[b((.7,.06,1.),(s*1.5,1.61,7.8),'window',0) for s in(-1,1)];[b((.9,.12,.1),(s*1.5,1.65,7.25),'stone',.01) for s in(-1,1)];return x
+def turret():
+    """Round lookout where the wall steps down to the belvedere."""
+    r=1.75;x=[drum([(r+1.3,-9.5),(r+.5,-3.4),(r+.08,-.4),(r,.2)],24,'ashlar',RUBBLE),drum([(r,.2),(r,6.4)],24,'ashlar',ASHLAR),spire(r+.42,7.6,1.9,24)];[l([(0,0),(r+.13,0),(r+.18,.1),(r+.1,.22),(0,.22)],(0,0,z),'stone',n=24) for z in(.05,4.6,6.3)];l([(r-.12,6.5),(r-.12,7.6),(0,7.6)],(0,0,0),'shade',n=24);[put(b((.34,.34,1.1),(0,0,0),'brick',.02),(r-.17)*math.cos(q),(r-.17)*math.sin(q),7.03,q) for q in np.arange(8)*PI/4];l([(r-.02,7.4),(r+.04,7.42),(r+.04,7.62),(r-.02,7.62)],(0,0,0),'stone',n=24)
+    for q in np.arange(5)*2*PI/5+.4:slit(r*math.cos(q),r*math.sin(q),2.8,q-PI/2,.9)
+    return x
+def noble_tower(w,h,top):
+    """A family's tower among the roofs, h high: bare masonry, a few windows, holes where galleries once hung."""
+    def f():
+        x=[];m=h*.62;b((2*w,2*w,m+1),(0,0,m/2-.5),'pietra',.03);b((2*w,2*w,h-m),(0,0,(h+m)/2),'brick' if top!='roof' else 'pietra',.02)
+        for q in range(4):
+            def side():
+                for z in(m-3.5,h-4.4):bifora(0,w,z,0,1.2,1.9) if z>m or q%2 else slit(0,w+.02,z+1)
+                holes((-w*.62,w*.62),(m-6,m-3.,m+.8,h-2.6),w);b((1.5,.12,.2),(0,w+.03,m-6.4),'stone',.02);b((.8,.05,1.5),(0,w,m-7.3),'shade',0);[b((.2,.14,1.7),(s*.5,w+.02,m-7.3),'stone',0) for s in(-1,1)]
+            group(side,yaw=q*PI/2)
+        b((2*w+.2,2*w+.2,.2),(0,0,m),'stone',.04)
+        if top=='roof':b((2*w+.3,2*w+.3,.25),(0,0,h),'stone',.04);return hip(w,w,h+.2,1.7,.6)
+        if top=='battlements':crown(w,w,h-.4,.45,'swallow','brick',.9);return x
+        b((2*w+.5,2*w+.5,.3),(0,0,h),'stone',.05);[b((2*w+.3,.3,1.),(0,s*(w),h+.6),'brick',0) for s in(-1,1)];[b((.3,2*w-.3,1.),(s*w,0,h+.6),'brick',0) for s in(-1,1)];[b((2*w+.5,.44,.1),(0,s*w,h+1.13),'stone',.02) for s in(-1,1)];[b((.44,2*w-.44,.1),(s*w,0,h+1.13),'stone',.02) for s in(-1,1)];b((2*w-.3,2*w-.3,.3),(0,0,h+.3),'soil',0);return x
+    return f
+def road_pier():
+    """Stone post with a ball where the walled ramp ends."""
+    footing(.42,.42,.9,'pietra',-.1);b((.8,.8,1.21),(0,0,.77),'pietra',.02);b((.94,.94,.16),(0,0,.08),'stone',.02);b((.96,.96,.14),(0,0,1.45),'stone',.03);b((.7,.7,.1),(0,0,1.56),'stone',.02);l([(.0,0),(.2,0),(.13,.08),(.3,.26),(.34,.42),(.3,.58),(.16,.72),(0,.76)],(0,0,1.6),'stone',n=16)
+def buttress_up_to(top,mat='pietra'):
+    """Sloping pier against the wall's foot, ending in a stone slope at top."""
+    s=lambda z:.62+(top-z)*.155
+    def f():put(slab([(-.3,-9.5),(s(-9.5),-9.5),(s(top-1),top-1),(.02,top),(-.3,top)],-.85,.85,mat),yaw=PI/2);k=s(top-1);put(slab([(k-.02,top-1.1),(k+.09,top-1.04),(k+.09,top-.92),(.02,top+.18),(-.1,top+.18),(-.1,top)],-.94,.94,'stone'),yaw=PI/2)
+    return f
+
 FACADE={'window_plain':window_plain,'window_cornice':window_cornice,'window_arch':window_arch,'window_grille':window_grille,'shutters_open':shutters_open,'shutters_closed':shutters_closed,'shutters_ajar':shutters_ajar,'shutters_tall':shutters_tall,
  'balcony_iron':balcony_iron,'balcony_long':balcony_long,'balcony_stone':balcony_stone,'juliet':juliet,'flowerbox':flowerbox,'door_house':door_house,'door_plain':door_plain,'portone':portone,'garage':garage,
  'shop_bakery':shop_bakery,'shop_grocer':shop_grocer,'shop_wine':shop_wine,'shop_books':shop_books,'shop_fashion':shop_fashion,'awning':awning,'canopy':canopy,'wall_lamp':wall_lamp,'sign_poste':bracket_sign(13),'sign_menu':bracket_sign(10),'neon_cross':neon_cross,
  'aircon':aircon,'dish':dish,'meters':meters,'shrine':shrine,'letterboxes':letterboxes,'washing_a':washing(1),'washing_b':washing(5),'washing_c':washing(9),'festoon':festoon,'bunting':bunting,'buttress':buttress,
- 'chimney':chimney,'chimney_pots':chimney_pots,'flue':flue,'antenna':antenna,'dormer':dormer,'ivy':ivy,'bougainvillea':bougainvillea}
+ 'chimney':chimney,'chimney_pots':chimney_pots,'flue':flue,'antenna':antenna,'dormer':dormer,'ivy':ivy,'bougainvillea':bougainvillea,'window_small':window_small,'loggia':loggia,'washing_rack_a':washing_rack(4),'washing_rack_b':washing_rack(11),'washing_rack_c':washing_rack(17),'ivy_wall':ivy_wall,'caper':caper}
 STREET={'lamp_post':lamp_post,'bollard_stone':bollard_stone,'bench':bench,'bin':bin_iron,'postbox':postbox,'cafe_table':cafe_table,'chair':chair,'parasol':parasol,'menu_board':menu_board,
  'pot_flowers':pot_flowers,'pot_olive':pot_olive,'pot_lemon':pot_lemon,'box_hedge':box_hedge,'cypress':cypress,'pine':pine,'plane_tree':plane_tree,'orange_tree':orange_tree,'tree_grate':tree_grate,'scooter':scooter,'bicycle':bicycle,'cone':cone,'barrier':barrier,
  'crates':crates,'stall_fruit':stall(fruit),'stall_cheese':stall(cheeses),'stall_flowers':stall(flowers),'barrel':barrel,'kiosk':kiosk,'phone_box':phone_box,'fountain':fountain,'nasone':nasone,'statue':statue,
  'sign_no_entry':sign_post(0),'sign_one_way':sign_post(1),'sign_limit':sign_post(2),'sign_parking':sign_post(3),'sign_no_parking':sign_post(4,1),'mirror_post':mirror_post,'manhole':manhole,'drain':drain,'well':well,'balustrade':balustrade,'flower_cart':flower_cart,
  'ladder':ladder,'gas_bottles':gas_bottles,'sacks':sacks,'cable_reel':cable_reel,'pigeon':pigeon,'church':church,'campanile':campanile,'gate':gate}
-WHOLE={'church','campanile','gate','fountain'}                          # always drawn in full
+BIG={'gate_tower':gate_tower,'gate_twin':gate_twin,'gate_clock':gate_clock,'tower_round':tower_round,'tower_house':tower_house,'tower_slim':tower_slim,'tower_octagon':tower_octagon,'tower_brick':tower_brick,'tower_bastion':tower_bastion,'turret':turret,'wall_buttress':buttress_up_to(3.6),'road_pier':road_pier,'noble_garden':noble_tower(2.8,28,'garden'),'noble_tall':noble_tower(2.6,36,'battlements'),'noble_short':noble_tower(2.4,22,'roof'),'terrace_buttress':buttress_up_to(-.6)}   # become part of the town's own mesh
+WHOLE={'church','campanile','gate','fountain',*BIG}                     # always drawn in full
 
 def build(only=None):
     out={}
-    for name,fn in {**FACADE,**STREET}.items():
+    for name,fn in {**FACADE,**STREET,**BIG}.items():
         if only and name not in only:continue
         near=make(fn);out[name]=[near,near if name in WHOLE else make(fn,False)]
     return out

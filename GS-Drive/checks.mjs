@@ -43,7 +43,7 @@ console.log('Map checks passed')
 // Borgo Vespro: the street, its walls and its traffic.
 const {townGround}=await import('./dist/town.mjs'),{traffic,network}=await import('./dist/traffic.mjs'),{overlap}=await import('./dist/contact.mjs'),{MAPS}=await import('./dist/maps.mjs')
 const meta=JSON.parse(asset('town.json')),town=townGround(meta,gunzipSync(asset('town.bin')).buffer),kinds=JSON.parse(asset('traffic.json')).cars
-for(const m of MAPS){asset(m.postcard);asset(m.sky);assert(m.name.length<=15&&m.note.length<=16)}
+for(const m of MAPS){asset(m.postcard);if(m.sky)asset(m.sky);assert(m.name.length<=15&&m.note.length<=16)}
 g=new GS(town);go(2);assert(g.speed===0&&Math.abs(g.h-town.height(g.x,g.y,9,{}))<.06);console.log('town spawn rest height',g.h)
 g=new GS(town);go(6,{gas:.6,steer:.5});assert(g.speed<9);const [bx0,by0,bx1,by1]=meta.bounds;assert(g.x>bx0&&g.x<bx1&&g.y>by0&&g.y<by1);console.log('house front stops the car at',g.x,g.y)
 // Every lane and turn leaves room for the widest traffic between walls and posts.
@@ -72,3 +72,20 @@ for(let i=0;i<600;i++){const n=shy.moving.length;shy.run(1/60,away);const c=shy.
 streets.flow(true);for(let i=0;i<600;i++){streets.run(1/60,away);guest.run(1/60,away);if(i%9===0)sync()}
 console.log('traffic back on',streets.moving.length,guest.moving.length,shy.moving.length,'popped up in sight',seen);assert(streets.moving.length===34&&guest.moving.length===34&&shy.moving.length===34&&seen===0)
 console.log('Town checks passed')
+
+// The country: every road drivable from end to end, the land under it and never through it, and traffic that keeps its lanes.
+const {country,joined}=await import('./dist/land.mjs'),landMeta=JSON.parse(asset('land.json')),raw=gunzipSync(asset('land.bin')),land=country(landMeta,raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length),town,{plants:JSON.parse(asset('plants.json')).plants,assets:JSON.parse(asset('country.json')).assets}),wide=joined(meta,landMeta),web=network(wide)
+assert(web.lanes.every(l=>l.next.length));let over=-9,steep=0,close=9,samples=0
+for(const r of land.pave.roads)for(let i=Math.ceil(r.first);i<r.last-1;i++){const p=r.raw.subarray(i*4,i*4+8);steep=Math.max(steep,Math.abs(p[6]-p[2])/Math.hypot(p[4]-p[0],p[5]-p[1]));if(r.span&&i>=r.span[0]&&i<=r.span[1])continue
+ for(const s of [-1,-.5,0,.5,1]){const a=Math.atan2(p[5]-p[1],p[4]-p[0]),x=p[0]-Math.sin(a)*s*r.width/2,y=p[1]+Math.cos(a)*s*r.width/2;if(land.inside(x,y,2))continue;over=Math.max(over,land.bare(x,y)-(p[2]-s*r.width/2*p[3]));samples++}}
+console.log('land against the roads',over,'steepest',steep,'samples',samples);assert(over<-.05&&steep<.125)
+// Nothing stands in a lane, and the road is where the lanes are, but for the inside of the sharpest corner.
+let verge=0;
+for(const t of web.tracks)for(let i=0;i<t.pts.length;i+=3){const [x,y]=t.pts[i];if(land.inside(x,y,4))continue;const z=land.ground.height(x,y,1e9,{});if(z<land.bare(x,y)+.05)verge++
+ for(const w of land.ground.walls(x,y,2)){if(w.top-z<.4||w.bottom-z>2)continue;const dx=w.bx-w.ax,dy=w.by-w.ay,k=Math.max(0,Math.min(1,((x-w.ax)*dx+(y-w.ay)*dy)/(dx*dx+dy*dy)));close=Math.min(close,Math.hypot(w.ax+dx*k-x,w.ay+dy*k-y))}}
+console.log('nearest obstacle to a lane',close,'spots on the verge',verge);assert(close>1.2&&verge<=2)
+const flow=traffic({meta:wide,ground:land.ground,kinds,count:84,hidden:(x,y)=>Math.hypot(x-120,y+670)>400}),me={x:120,y:-670,a:0,u:0,v:0,r:0},high=new Map();let mean=0,touch=0,jumps=0
+for(let i=0;i<60*40;i++){flow.run(1/60,me);for(const c of flow.moving){mean+=c.v/2400/84;const p=high.get(c);if(p&&Math.hypot(p.x-c.x,p.y-c.y)<2&&Math.abs(p.z-c.z)>.5)jumps++;high.set(c,{x:c.x,y:c.y,z:c.z})}
+ if(i%30===0)for(const a of flow.moving)for(const b of flow.moving)if(a.id<b.id&&Math.hypot(a.x-b.x,a.y-b.y)<6&&Math.abs(a.z-b.z)<2&&overlap(a,b,a.box,b.box)?.depth>.05)touch++}
+const around=flow.moving.filter(c=>Math.hypot(c.x-120,c.y+670)<1000).length;console.log('country traffic',flow.moving.length,'mean speed',mean,'touching',touch,'jumps',jumps,'around the driver',around);assert(mean>7&&touch===0&&jumps===0&&around>70)
+console.log('Country checks passed')

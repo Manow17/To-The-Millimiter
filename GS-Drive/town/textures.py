@@ -159,20 +159,6 @@ def posters():
     for i in range(6):rect(15,8+i%3*82,8+i//3*124,82+i%3*82,124+i//3*124,[(212,60,44),(240,234,214),(46,84,120),(232,190,84),(96,120,70),(120,70,96)][i]);[rect(15,16+i%3*82,60+i//3*124+q*12,72+i%3*82,65+i//3*124+q*12,(60,56,50)) for q in range(4)];rect(15,16+i%3*82,18+i//3*124,72+i%3*82,50+i//3*124,(140,132,120))
     save('posters',np.asarray(im)/255.,noise(40,55,3),.55,.0004)
 
-def valley():
-    """The view from the belvedere as a full panorama: evening sky, thin cloud and seven ridges of hazy hills."""
-    W,H=4096,1024;u=np.arange(W)/W;el=(.5-np.arange(H)/H)*np.pi;E=el[:,None]*np.ones((1,W));rng=np.random.default_rng(60)   # rows cover -90..90 degrees
-    t=np.clip(E/1.2,0,1)**.55;sky=np.array((.93,.83,.70))+(np.array((.27,.47,.76))-np.array((.93,.83,.70)))*t[...,None]
-    big=noise(4,61,8,.55);h=np.maximum(np.tan(np.clip(E,.03,1.5)),.03);az=u[None]*2*np.pi;px,py=np.cos(az)/h*.16,np.sin(az)/h*.16
-    c=big[(py*N).astype(int)%N,(px*N).astype(int)%N];c=step(.50,.74,c)*step(.02,.16,E)*.75;sky=blend(sky,rgb((1.,.95,.88),.93+.07*c),c)
-    def ridge(seed,base,amp,f):
-        y=sum(amp/2**o*np.interp((u*f*2**o)%(f*2**o),np.arange(f*2**o+1),np.r_[(r:=np.random.default_rng(seed*9+o).random(f*2**o)),r[:1]]) for o in range(6));return base+y
-    for k in range(7):
-        far=1-k/6;top=ridge(70+k,.012-.034*k,.12*(.35+.65*far),4+k);col=np.array((.33,.37,.20))*(1-far)+np.array((.66,.69,.72))*far;m=step(0,.0022,top[None]-E)
-        tex=noise(10+4*k,80+k,5,stretch=(1,3))[(np.arange(H)*3)%N][:,(np.arange(W)*(2+k))%N];sky=blend(sky,rgb(col,1)*(1+.5*(tex-.5)*(1-far*.7))[...,None],m)
-    im=Image.fromarray((np.clip(sky,0,1)*255).astype(np.uint8));im.save(OUT/'town_sky.webp',quality=84,method=6);print('sky',(OUT/'town_sky.webp').stat().st_size//1024,'KB')
-
 if __name__=='__main__':
     for name,_ in LAYERS:
         if len(sys.argv)<2 or name in sys.argv[1:]:globals()[name]()
-    if len(sys.argv)<2 or 'valley' in sys.argv:valley()

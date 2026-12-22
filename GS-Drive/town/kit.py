@@ -30,7 +30,11 @@ def clear():
     for m in list(bpy.data.meshes):bpy.data.meshes.remove(m)
 
 FIELDS=('p','n','uv','c','look','k')   # triangles x 3 corners x components; look = roughness, metalness, layer; k = kind
-def join(parts):return {f:np.concatenate([q[f] for q in parts]) for f in FIELDS}
+# A soup may also carry 'more': baked ambient occlusion (1..255, 0 = none) and wind sway (0..255) per corner.
+def join(parts):
+    out={f:np.concatenate([q[f] for q in parts]) for f in FIELDS}
+    if any('more' in q for q in parts):out['more']=np.concatenate([q.get('more',np.zeros((*q['p'].shape[:2],2))) for q in parts])
+    return out
 def box_uv(P,layer):
     """Metres along each face's main axis, over the layer's tile size. v runs down, like the pictures."""
     n=np.cross(P[:,1]-P[:,0],P[:,2]-P[:,0]);a=abs(n).argmax(1);i=np.where(a==0,1,0);j=np.where(a==2,1,2);t=np.arange(len(P))[:,None];k=np.arange(3)[None]
@@ -70,11 +74,12 @@ class Bin:
         """Weld a soup and append it: position f32x3, normal+kind i8x4, uv f32x2, colour+layer u8x4, look u8x4, [baked light u8x4]."""
         byte=lambda v:np.clip(np.round(v),0,255);flat=lambda f:s[f].reshape(-1,s[f].shape[2]) if s[f].ndim==3 else s[f].reshape(-1,1)
         cols=[np.round(flat('p')*2e4),np.round(flat('n')*127),flat('k'),np.round(flat('uv')*4096),byte(np.sqrt(np.clip(flat('c'),0,1))*255),flat('look')[:,2:],byte(flat('look')[:,:2]*255)]
+        cols.append(byte(flat('more')) if 'more' in s else np.zeros((len(cols[0]),2)))
         if bake is not None:cols.append(byte(bake.reshape(-1,4)))
         key=np.concatenate(cols,1).astype(np.int64);u,first,inv=np.unique(key,axis=0,return_index=True,return_inverse=True);inv=inv.ravel();order=np.argsort(first);rank=np.empty(len(order),int);rank[order]=np.arange(len(order));idx=rank[inv];v=first[order];n=len(v)
         head={'n':n,'i':len(idx),'p':self.raw(flat('p')[v].astype('<f4')),'q':self.raw(np.concatenate([key[v,3:6],key[v,6:7]],1).astype('i1')),'u':self.raw(flat('uv')[v].astype('<f4')),'c':self.raw(key[v,9:13].astype('u1')),
-              'm':self.raw(np.concatenate([key[v,13:15],np.zeros((n,2),int)],1).astype('u1'))}
-        if bake is not None:head['b']=self.raw(key[v,15:19].astype('u1'))
+              'm':self.raw(key[v,13:17].astype('u1'))}
+        if bake is not None:head['b']=self.raw(key[v,17:21].astype('u1'))
         head['x']=self.raw(idx.astype('<u4' if n>65535 else '<u2'));return head
     def save(self,path):
         import gzip;path.write_bytes(gzip.compress(bytes(self.data),9,mtime=0));return path.stat().st_size

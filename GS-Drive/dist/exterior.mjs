@@ -1,6 +1,6 @@
 // The Blender S140 exterior (export_car.py) for other drivers. Geometry loads once and is
 // shared; each car gets its own paint and brake lamps. Vehicle frame: X forward, Y left, Z up.
-import {get} from './files.mjs?v=1'
+import {get} from './files.mjs?v=2'
 import {refine} from './dents.mjs?v=12'
 import {bentWheel} from './crash.mjs?v=3'
 export const PAINTS=[['Warm silver pearl',0xb4aea8],['Onyx',0x17181b],['Royal blue',0x223a6e],['Burgundy',0x5c1822],['Diamond white',0xeae8e2],['Jade',0x2f5c50],['Sunset',0xc4572c]]

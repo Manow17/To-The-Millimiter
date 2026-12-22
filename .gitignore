@@ -15,3 +15,6 @@
 !/GS-Drive/town/
 /GS-Drive/town/build/
 /GS-Drive/town/**/__pycache__/
+!/GS-Drive/land/
+/GS-Drive/land/build/
+/GS-Drive/land/**/__pycache__/

@@ -1,5 +1,5 @@
 // The proving ground: concrete ramps, a pit and a wave field from the Blender map, inside a painted barrier.
-import {loadMap} from './terrain.mjs?v=3';
+import {loadMap} from './terrain.mjs?v=4';
 export async function loadProving({T,url,world,texture,put,solid,batch}){
  const [pave,map]=await Promise.all([texture('asphalt.jpg'),loadMap(url)]);
  // The Blender map: concrete tinted by its materials, textured in world metres along each face's main axis.

@@ -1,16 +1,18 @@
-import {loadProving} from './proving.mjs?v=3';
-import {loadTown} from './town.mjs?v=15';
-import {traffic} from './traffic.mjs?v=10';
-import {life} from './life.mjs?v=4';
+import {loadProving} from './proving.mjs?v=4';
+import {loadTown} from './town.mjs?v=16';
+import {traffic} from './traffic.mjs?v=11';
+import {life} from './life.mjs?v=5';
 import {GS_BOX} from './contact.mjs?v=2';
-import {loadFleet,townSounds} from './fleet.mjs?v=25';
-import {MAPS,chosen,remember} from './maps.mjs?v=6';
+import {loadFleet,townSounds} from './fleet.mjs?v=26';
+import {MAPS,chosen,remember} from './maps.mjs?v=7';
 import {board} from './board.mjs?v=3';
-import {lighting} from './lighting.mjs?v=16';
-import {createDriver} from './driver.mjs?v=19';
+import {lighting} from './lighting.mjs?v=17';
+import {teachShadows} from './cascades.mjs?v=1';
+import {clouds,teachAir} from './sky.mjs?v=1';
+import {createDriver} from './driver.mjs?v=20';
 import * as T from './three.mjs';
 import {GS,DT,M,Izz,RING,clamp} from './vehicle.mjs?v=15';
-import {loadExterior,tag,PAINTS} from './exterior.mjs?v=24';
+import {loadExterior,tag,PAINTS} from './exterior.mjs?v=25';
 import {dentField} from './dents.mjs?v=12';
 import {debris} from './debris.mjs?v=3';
 import {crashSounds} from './crunch.mjs?v=2';
@@ -18,7 +20,8 @@ import {airbag} from './airbag.mjs?v=2';
 import {multiplayer} from './multiplayer.mjs?v=12';
 import {lobby} from './lobby.mjs?v=2';
 import {touchControls} from './touch.mjs?v=2';
-import {get} from './files.mjs?v=1'
+import {quality} from './quality.mjs?v=1';
+import {get} from './files.mjs?v=2'
 const canvas=document.getElementById('scene'), car=new GS();
 const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
 const world=new T.Scene(), cab=new T.Scene(), eye=new T.PerspectiveCamera(73,1,.028,10), cam=new T.PerspectiveCamera(73,1,.2,2700);
@@ -198,12 +201,15 @@ function fitMirrors(){
  }
 }
 const projected=new V();
-function reflect(){
+// count: how many of the three to redraw now; they take turns.
+let nextMirror=0;
+function reflect(count){
  paintYaw.value=car.a;
  eye.updateMatrixWorld();
  mirrorRig.visible=false;
  const old=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;
- for(const {side,target,camera,local,center} of mirrors){
+ for(;count>0;count--){
+  const {side,target,camera,local,center}=mirrors[nextMirror=(nextMirror+1)%mirrors.length];
   projected.copy(center).project(eye);
   if(projected.z>1||projected.z< -1||Math.abs(projected.x)>1+.45/eye.aspect||Math.abs(projected.y)>1.38)continue;
   const shift=eye.position.y-.379,forward=eye.position.x+.169;
@@ -218,7 +224,7 @@ function reflect(){
   local.lookAt(aim.set(-Math.cos(heading),Math.sin(heading),slope).add(local.position));
   camera.position.copy(local.position);camera.position.x-=.1;camera.position.applyQuaternion(body).add(offset);
   camera.quaternion.copy(body).multiply(local.quaternion);
-  sky.position.copy(camera.position);renderer.setRenderTarget(target);renderer.clear();renderer.render(world,camera);
+  sky.position.copy(camera.position);camera.updateMatrixWorld();scene.look?.(camera,false);renderer.setRenderTarget(target);renderer.clear();renderer.render(world,camera);
   renderer.clearDepth();renderer.render(cab,local);
  }
  renderer.setRenderTarget(null);renderer.shadowMap.autoUpdate=old;mirrorRig.visible=true;
@@ -226,11 +232,12 @@ function reflect(){
 
 // Sky, fill light, tyre marks and the chosen map.
 async function ground(){
- const pano=await texture(place.sky,true,false);
- sky=put(world,new T.SphereGeometry(1950,80,40),basic(0xffffff,{map:pano,side:T.BackSide,fog:false,depthWrite:false}));sky.rotation.x=PI/2;sky.rotateOnWorldAxis(Z,-.35);sky.scale.y=place.squash;sky.renderOrder=-5;
+ const fine=!matchMedia('(pointer:coarse)').matches,sun=new V(...place.light.sun).normalize(),light=new T.Color(place.light.colour).multiplyScalar(place.light.strength);
+ teachShadows(T);if(!place.sky){teachAir(T,sun.toArray());sky=clouds(T,renderer,sun.toArray(),fine);world.add(sky);cam.near=.3;cam.far=16000}
+ else{sky=put(world,new T.SphereGeometry(1950,80,40),basic(0xffffff,{map:await texture(place.sky,true,false),side:T.BackSide,fog:false,depthWrite:false}));sky.rotation.x=PI/2;sky.rotateOnWorldAxis(Z,-.35);sky.scale.y=place.squash;sky.renderOrder=-5}
  world.fog=new T.FogExp2(place.fog,place.haze);
  fill=new T.HemisphereLight(0xe0edff,0xe5d6c4,1.8);fill.position.copy(Z);world.add(fill)
- scene=await (place.id==='town'?loadTown:loadProving)({T,renderer,url,world,texture,put,solid,batch,size:matchMedia('(pointer:coarse)').matches?512:1024});
+ scene=await (place.id==='town'?loadTown:loadProving)({T,renderer,url,world,texture,put,solid,batch,size:fine?1024:512,sky,sun:{dir:sun,light}});
  car.ground=scene.ground;car.reset()
  const g=new T.BufferGeometry();const data=new Float32Array(6000*18);g.setAttribute('position',new T.BufferAttribute(data,3).setUsage(T.DynamicDrawUsage));g.setDrawRange(0,0)
  const strips=put(world,g,basic(0x181818,{side:T.DoubleSide,transparent:true,opacity:.46,depthWrite:false}));strips.frustumCulled=false;track={g,data,cursor:0,count:0};
@@ -402,8 +409,9 @@ function input(){
  const steer=+(keys.KeyA||keys.ArrowLeft||0)-(keys.KeyD||keys.ArrowRight||0),stick=axis(0)
  return {gas:keys.KeyW||keys.ArrowUp||value(7),back:keys.KeyS||keys.ArrowDown||value(6),hand:keys.Space||value(0),steer:steer||-stick*(.36+.64*stick**2)/(1+.002*car.speed**2),analog:!!stick&&!steer,look:clamp(lookX+(keys.KeyQ||0)*(shoulder?2.54:.68)-(keys.KeyE||0)*(shoulder?2.54:1.08)-axis(2)*2.4,-2.59,2.59),up:clamp(lookY-axis(3)*.74-(keys.KeyC ? .82 : 0),-.82,.8)}
 }
+const pixels=quality(()=>resize());
 function resize(){
- ratio=Math.min(devicePixelRatio,1.55,Math.sqrt(2760000/innerWidth/innerHeight))
+ ratio=Math.min(devicePixelRatio,1.55,Math.sqrt(2760000/innerWidth/innerHeight))*pixels.scale
  renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight,false);cam.aspect=eye.aspect=innerWidth/innerHeight
 }
 const rim=new V(-Math.cos(.326),0,Math.sin(.326)),needle=new V(-Math.cos(.103),0,Math.sin(.103)),body=new T.Quaternion(),offset=new V(),aim=new V(),euler=new T.Euler()
@@ -515,7 +523,7 @@ function chaseCamera(dt,c){
  const wall=openWay(c.ground,target,chase.at),free=Math.min(wall,Math.max(.4,past));chase.free=Math.max(.12,Math.min(wall,chase.free+(free-chase.free)*-Math.expm1(-dt*(free<chase.free?18:3))))
  cam.position.lerpVectors(target,chase.at,chase.free);cam.position.z+=(1-chase.free)*1.9;chase.at.z-=chase.lift;cam.up.copy(Z);cam.lookAt(target)
 }
-let exteriorModel;
+let exteriorModel;const probeAt=new V();
 let gear=-5
 function draw(dt,k){
  const now=performance.now(),c=car, t=c.time,m=motion;
@@ -543,14 +551,16 @@ function draw(dt,k){
  parts.speed.quaternion.setFromAxisAngle(needle,-4*PI/3*c.speed*2.23694/160)
  if(gear!==c.gear){gear=c.gear;for(let i=0;i<6;i++)parts['indicator'+i].children[0].material.color.setHex(i===(gear<0?1:3)?0x63ff9c:0x151515)}
  dents.frame();shade(dt);lightRig.move(c);aftermath(dt)
- if(scene.update?.(cam.position,now/1000))lightRig.refresh()
+ cam.updateMatrixWorld();scene.update?.(cam,now/1000);
+ scene.mirror?.follow(probeAt.set(c.x,c.y,c.h+1.3),chase.model?.car,sky)
  if(mp.update(dt,cam.position))lightRig.refresh()
  if(fleet?.draw(streets.cars,cam,now/1000))lightRig.refresh()
- if(!chase.on&&(t-lastMirror>1/30||lastMirror>t||Math.abs(k.look-yaw)>.07)){
- lastMirror=t;
- reflect()
+ // Each mirror thirty times a second, one after the other; all at once while the head turns.
+ if(!chase.on){
+  const due=lastMirror>t||Math.abs(k.look-yaw)>.07?3:Math.min(3,Math.floor((t-lastMirror)*90));
+  if(due){lastMirror=due<3?lastMirror+due/90:t;reflect(due)}
  }
- sky.position.copy(cam.position);lightRig.render(cam,!chase.on);
+ sky.position.copy(cam.position);scene.look?.(cam);lightRig.render(cam,!chase.on);
 }
 // What crashes left since the last frame, for every damaged car: bits, sparks, steam, sound and the airbags.
 let litter,bags=[],fired=0;const linear=(hex,c=new T.Color(hex))=>[c.r,c.g,c.b];
@@ -572,6 +582,12 @@ function aftermath(dt){
  litter.run(dt,c.ground,canvas.width,canvas.height)
 }
 let prev=0,acc=0,rest=0,lastTick=0;
+// May a car turn up here without anyone seeing it? Far off, behind a house or behind a hill, for every driver in the room.
+function unseen(x,y){
+ const top=scene.ground.height(x,y)+1.3,p=cam.position,d=Math.hypot(x-p.x,y-p.y);
+ if(d<25||d<930&&scene.visible(x,y,top)&&!scene.land.behind(p,x,y,top))return false;
+ return !mp?.active||mp.present().every(o=>{const d=Math.hypot(x-o.x,y-o.y);return d>930||d>60&&scene.land.behind({x:o.x,y:o.y,z:(o.h??o.z??0)+2},x,y,top)})
+}
 // Traffic and street life for the time about to be simulated. In a room, the leader's traffic is everyone's.
 // If the leader's window sleeps, everyone runs their own until it is back.
 let shared=0,heard=-Infinity;
@@ -591,11 +607,11 @@ function advance(){
  let steps=0;if(streets)bustle(dt);const report=following()?mp.bump:null;
  while(acc>=DT){car.step(k);mp?.collide(DT,acc-DT);streets?.collide(car,report);acc-=DT;if(++steps===6){traces();steps=0}}
  if(steps)traces()
- if(car.h<-40)reset()   // knocked out of the world
+ if(car.h<(scene.floor??-40))reset()   // knocked out of the world
 }
 function frame(now){
  // A frame can be stamped before a long stall that ended just now, so time must not run backwards.
- const elapsed=clamp((now-prev)*.001,0,.15);prev=now;
+ const elapsed=clamp((now-prev)*.001,0,.15);if(!paused&&!rest)pixels.tick((now-prev)*.001);prev=now;
  // Other drivers keep moving behind the pause and lobby screens.
  const crowd=mp.active;
  if(!paused||crowd){
@@ -612,20 +628,27 @@ function travel(index,together=true){
  if(mp?.code)history.replaceState(null,'','#room='+mp.code+'&map='+MAPS[index].id);else if(location.hash)history.replaceState(null,'',location.pathname+location.search)
  setTimeout(()=>location.reload(),mp?.code&&together?250:0)
 }
+// Makes the shaders for a scene side by side, before its first picture needs them one by one.
+async function warm(world,camera){
+ const picture=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType});renderer.setRenderTarget(picture);const done=renderer.compileAsync(world,camera);
+ renderer.setRenderTarget(null);await done;picture.dispose()
+}
 async function start(){
  let begin;const ticket=new Promise(done=>begin=done);
  desk=board(MAPS.map(m=>({...m,postcard:url(m.postcard)})),{pick:i=>place?travel(i):begin(i),onClose:()=>pause(false)});
  let index=chosen();if(index<0){desk.choose(0);index=await ticket;remember(index)}
  place=MAPS[index];desk.loading(index);let done=0;const part=(weight,job)=>job.then(v=>{desk.progress(Math.min(1,(done+=weight)/100));return v});
  renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.autoClear=false;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
+ // Values that are the same for a whole triangle come from its first corner; the usual last one costs Windows an extra stage per triangle.
+ const first=renderer.getContext().getExtension('WEBGL_provoking_vertex');first?.provokingVertexWEBGL(first.FIRST_VERTEX_CONVENTION_WEBGL);
  resize();addEventListener('resize',resize)
  await Promise.all([part(18,cockpit()),part(30,ground()),part(8,preloadSounds()),part(12,createDriver(T,cab,url).then(rig=>driver=rig))])
  lightRig=lighting(T,renderer,world,cab,eye,sky,sun,place.light);shade(1)
- const env=scene.capture?.()
+ cam.position.set(car.x,car.y,car.h+1.4);cam.updateMatrixWorld();const env=await scene.capture?.(cam,()=>warm(world,cam))??null
  if(place.id==='town'){
   const fine=!matchMedia('(pointer:coarse)').matches;fleet=await part(20,loadFleet({T,url,town:scene,world,fine,dents}));
   noises=townSounds(car);town=life({T,town:scene,sounds:noises,M,Izz});
-  streets=traffic({meta:scene.meta,ground:scene.ground,kinds:fleet.kinds,count:fine?34:22,hidden:(x,y)=>Math.hypot(x-cam.position.x,y-cam.position.y)>25&&!scene.visible(x,y,cam.position.z+.4)})
+  streets=traffic({meta:scene.meta,ground:scene.ground,kinds:fleet.kinds,count:fine?84:40,hidden:unseen})
  }
  litter=debris({T,world,envMap:env});bags=[[parts.wheel,[-.03,0,.01],[rim.x,0,rim.z],[.32,.32,.25]],[cab,[.44,-.37,.95],[-.86,0,.5],[.36,.28,.36]]].map(([parent,at,out,size])=>airbag(T,parent,{at,out,size,envMap:cab.environment}));
  cam.layers.enable(3)
@@ -639,7 +662,8 @@ async function start(){
  corner.prepend(repairChip);corner.append(mapChip,viewChip);document.body.append(corner);switchView(chase.on)
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  // The car's own body: ready before the first outside view, or fetched quietly behind the wheel.
- const shell=exteriorModel();if(chase.on){await part(12,shell);draw(.01,input());await shell}
+ const shell=exteriorModel();if(chase.on){await part(12,shell);ownBody(.01,car,true);await shell}
+ await Promise.all([warm(world,cam),warm(cab,eye)]);
  draw(.01,input());renderer.getContext().finish();desk.arrive();prev=lastTick=performance.now();setInterval(()=>{advance();sound()},1000/60);requestAnimationFrame(frame)
 }
 start().catch(e=>{console.error(e);desk?.fail('RELOAD TO TRY AGAIN')})

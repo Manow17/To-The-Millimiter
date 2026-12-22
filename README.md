@@ -2,13 +2,13 @@
 
 **[Play in your browser](https://manow17.github.io/To-The-Millimiter/)**
 
-Drive a GS 300 from the driver's seat, through an Italian hill town at rush hour or across a concrete proving ground. The dashboard gauges and mirrors work in real time. Press V to switch to a chase camera behind your own car.
+Drive a GS 300 from the driver's seat, through an Italian hill town and the 16 km² of country around it, or across a concrete proving ground. The dashboard gauges and mirrors work in real time. Press V to switch to a chase camera behind your own car.
 
 ## Maps
 
 Press B, or click Maps in the top-right corner, to open the departures board. Pick a destination and punch the ticket.
 
-- **Borgo Vespro**: narrow cobbled streets, a piazza with a church and fountain, a market and a terrace over the valley. 34 drivers in ten kinds of local car queue, indicate, give way and honk when you hold them up, past about 100 parked ones. Café tables, pots, cones and scooters go flying if you hit them, and the pigeons get out of your way.
+- **Borgo Vespro**: narrow cobbled streets, a piazza with a church and fountain, a market and a town wall with three gates. Outside them, 20 km of road run past vineyards, sunflowers, lavender and farms, over a viaduct, around a lake and up a mountain pass. 84 drivers in ten kinds of local car queue, indicate, give way and honk when you hold them up; on the open road they pick up speed and brake for the bends. Café tables, pots, cones and scooters go flying if you hit them, and the pigeons get out of your way.
 - **Proving Ground**: clear the gap from the kicker to the landing ramp, crawl the wave field, or drop into the 8 m pit (R gets you out).
 
 ## Crashes
@@ -59,15 +59,28 @@ Borgo Vespro is modelled entirely by the scripts in `GS-Drive/town`. In that fol
 
 | Command | Builds |
 | --- | --- |
-| `python textures.py` | the 15 surface textures and the valley panorama |
+| `python textures.py` | the surface textures |
 | `blender cars/<name>.py` | one traffic car, plus a preview sheet in `build/cars` |
 | `blender people.py` | the drivers |
 | `blender pack_cars.py` | `traffic.json` and both `traffic*.bin` files from all of the above |
 | `blender town.py` | the town with its baked light (add `-- draft` for a quick, noisy bake) |
 
+The country around it comes from `GS-Drive/land`, laid out in [LAYOUT.md](GS-Drive/land/LAYOUT.md). Run these in that folder, the last one after any of the others:
+
+| Command | Builds |
+| --- | --- |
+| `python ground_textures.py` | grass, straw, soil, forest floor, rock and gravel |
+| `python plant_textures.py` | leaves, needles and flowers |
+| `blender plants.py` | 17 trees, bushes and crops, each in two or three levels of detail |
+| `python sign_textures.py` | the road signs |
+| `blender country.py` | farms, bridges, guardrails, signs and the petrol station |
+| `python terrain.py` | the hills, roads and fields, and where everything stands (about four minutes) |
+
+The sky, its clouds and the shadows they cast are made on the graphics card while you drive (`GS-Drive/dist/sky.mjs`).
+
 ## Checks and deployment
 
-Run `node GS-Drive/checks.mjs` for vehicle behavior on both maps and the town's traffic, `node GS-Drive/crash_checks.mjs` for barrier, pole, car-to-car and 600 random crashes, and `node GS-Drive/driver_checks.mjs 240` for the driver's movement and belt attachments.
+Run `node GS-Drive/checks.mjs` for vehicle behavior on both maps, the roads and the traffic in town and country, `node GS-Drive/crash_checks.mjs` for barrier, pole, car-to-car and 600 random crashes, and `node GS-Drive/driver_checks.mjs 240` for the driver's movement and belt attachments.
 
 GitHub Pages serves the root of the `gh-pages` branch. After committing changes on `main`, publish the game with `git subtree push --prefix=GS-Drive/dist origin gh-pages`.
 

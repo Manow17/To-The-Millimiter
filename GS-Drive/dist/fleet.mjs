@@ -1,8 +1,7 @@
 // Draws the traffic: every model instanced in three levels of detail, with turning wheels, working lamps and
 // see-through glass up close, plus the sounds the drivers make.
-import {surface} from './surface.mjs?v=20';
-import {loadBin} from './town.mjs?v=15';
-import {get} from './files.mjs?v=1'
+import {surface} from './surface.mjs?v=21';
+import {get,loadBin} from './files.mjs?v=2'
 import {bentWheel} from './crash.mjs?v=3'
 import {heardAt} from './crunch.mjs?v=2'
 const PER=[6,48,110],SHIRTS=[[.62,.60,.55],[.05,.12,.26],[.45,.06,.05],[.75,.52,.16],[.10,.24,.15],[.55,.70,.78],[.03,.03,.035]],clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),linear=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
@@ -46,10 +45,10 @@ export async function loadFleet({T,url,town,world,fine,dents}){
   for(const m of models)for(const l of m.lods)if(l){for(const p of l.parts)p.count=0;l.wheels.count=0}
   for(const p of people)for(const o of p)o.count=0
   const e=camera.position;let busy=false;
-  for(const c of cars){c.far=Math.hypot(c.x-e.x,c.y-e.y);ball.center.set(c.x,c.y,c.z+.9);c.shown=c.far<34||c.far<240&&frustum.intersectsSphere(ball)}
+  for(const c of cars){c.far=Math.hypot(c.x-e.x,c.y-e.y);ball.center.set(c.x,c.y,c.z+.9);c.shown=c.far<34||c.far<980&&frustum.intersectsSphere(ball)}
   const order=cars.filter(c=>c.shown).sort((a,b)=>a.far-b.far);let detailed=0;
   for(const c of order){
-   const m=by.get(c.kind);let l=c.far<13&&detailed<7&&m.lods[0]?0:c.far<(fine?42:20)?1:2;let set=m.lods[l];while(set.parts[0].count>=PER[l]){if(++l>2)break;set=m.lods[l]}if(l>2)continue
+   const m=by.get(c.kind);let l=c.far<13&&detailed<7&&m.lods[0]?0:c.far<(fine?56:20)?1:2;let set=m.lods[l];while(set.parts[0].count>=PER[l]){if(++l>2)break;set=m.lods[l]}if(l>2)continue
    if(!l)detailed++;busy||=c.far<40&&(c.v>.05||c.vx||c.vy)
    turn.setFromEuler(euler.set(c.roll,-c.pitch+c.dive,c.a,'ZYX'));frame.compose(place.set(c.x,c.y,c.z),turn,one);
    const [nose,tail,side,height]=c.kind.box,slot=dents.slot(c.shell,height),wreck=[slot?slot+height/10:0,nose,-tail,side];

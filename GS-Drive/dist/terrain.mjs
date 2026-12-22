@@ -1,14 +1,15 @@
 // The drivable world from the Blender map (export_map.py): its mesh, surface heights and walls.
 // Flat-ish triangles are ground, either side up (some faces in the map are flipped).
 // Steep triangles are walls, kept as 2D segments with a height span.
-import {get} from './files.mjs?v=1'
-const CELL=2, STEEP=.3, NONE=-1e3;
+import {get} from './files.mjs?v=2'
+const STEEP=.3, NONE=-1e3;
 // Proving ground: start facing the ramps, with free slots across the floor for other drivers.
 const SPAWN={x:90,y:3,a:Math.PI};
 
 // extra: more walls as [ax,ay,bx,by,bottom,top], for maps whose houses and posts are not part of the ground mesh.
-export function terrain(pos,index,[x0,y0,x1,y1],spawn=SPAWN,extra=[]){
- const ground=new Map(),walls=new Map(),cell=v=>Math.floor(v/CELL),key=(i,j)=>(i+4096)*8192+j+4096;
+// size: edge of the squares triangles are looked up in.
+export function terrain(pos,index,[x0,y0,x1,y1],spawn=SPAWN,extra=[],size=2){
+ const ground=new Map(),walls=new Map(),cell=v=>Math.floor(v/size),key=(i,j)=>(i+4096)*8192+j+4096;
  const add=(map,item,ax,ay,bx,by)=>{for(let i=cell(ax);i<=cell(bx);i++)for(let j=cell(ay);j<=cell(by);j++){const k=key(i,j);(map.get(k)||map.set(k,[]).get(k)).push(item)}};
  const seen=new Set(),wall=(ax,ay,bx,by,bottom,top)=>{
   const id=[ax,ay,bx,by].map(v=>Math.round(v*100)),name=(id[0]<id[2]||id[0]===id[2]&&id[1]<id[3]?id:[id[2],id[3],id[0],id[1]]).join()+','+Math.round(bottom*10)+','+Math.round(top*10);

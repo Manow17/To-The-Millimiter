@@ -1,14 +1,16 @@
-// Borgo Vespro: loads the town built by town/town.py, draws it and answers questions
-// about it (ground, walls, light and line of sight) for the car, the traffic and the cameras.
-import {terrain} from './terrain.mjs?v=3';
-import {loadLayers,geometry,surface,leafShadow} from './surface.mjs?v=20';
-import {get} from './files.mjs?v=1'
+// Borgo Vespro and the country around it: loads the town built by town/town.py, draws it, sets it into the land (land.mjs) and
+// answers questions about both (ground, walls, light and line of sight) for the car, the traffic and the cameras.
+import {terrain} from './terrain.mjs?v=4';
+import {loadLayers,geometry,surface,leafShadow} from './surface.mjs?v=21';
+import {country,joined} from './land.mjs?v=1';
+import {loadCountry} from './country.mjs?v=1';
+import {wild,wildModels} from './wild.mjs?v=1';
+import {water} from './water.mjs?v=1';
+import {reflections} from './probe.mjs?v=1';
+import {tag} from './cascades.mjs?v=1';
+import {get,loadBin} from './files.mjs?v=2'
 const RAYS=720,TAU=2*Math.PI,wrap=a=>a-TAU*Math.floor(a/TAU);
 
-export async function loadBin(url){
- const raw=await get(url).then(r=>r.arrayBuffer());
- return new Uint8Array(raw,0,2).join()==='31,139'?new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():raw
-}
 // Walls of the solids (posts, trees, the fountain) as short segments around each.
 export function obstacles(meta){
  const out=meta.walls.map(w=>[...w]);
@@ -23,15 +25,16 @@ export function townGround(meta,bin){
  return terrain(pos,index,meta.bounds,meta.spawn,obstacles(meta))
 }
 
-export async function loadTown({T,renderer,url,world,size}){
- const [meta,bin,layers]=await Promise.all([get(url('town.json')).then(r=>r.json()),loadBin(url('town.bin')),loadLayers(T,renderer,url,size)]);
- const ground=townGround(meta,bin),L=meta.light,cells=new Uint8Array(bin,L.at,L.w*L.h*4),grid=new T.DataTexture(cells,L.w,L.h);
+export async function loadTown({T,renderer,url,world,size,sky,sun}){
+ const fine=size>512,[meta,bin,layers,landMeta,landBin,models]=await Promise.all([get(url('town.json')).then(r=>r.json()),loadBin(url('town.bin')),loadLayers(T,renderer,url,size),get(url('land.json')).then(r=>r.json()),loadBin(url('land.bin')),wildModels(url)]);
+ const land=country(landMeta,landBin,townGround(meta,bin),{plants:models[0].plants,assets:models[1].assets}),{ground}=land,L=meta.light,cells=new Uint8Array(bin,L.at,L.w*L.h*4),grid=new T.DataTexture(cells,L.w,L.h);
  grid.minFilter=grid.magFilter=T.LinearFilter;grid.needsUpdate=true;
- const shared={sky:null,uniforms:{albedoSet:{value:layers.albedo},reliefSet:{value:layers.relief},lightGrid:{value:grid},gridBox:{value:new T.Vector4(L.x-.5,L.y-.5,L.w,L.h)},lightScale:{value:meta.scale},clock:{value:0}}};
+ const shared={sky:null,wantsSky:[],uniforms:{albedoSet:{value:layers.albedo},reliefSet:{value:layers.relief},lightGrid:{value:grid},gridBox:{value:new T.Vector4(L.x-.5,L.y-.5,L.w,L.h)},lightScale:{value:meta.scale},clock:{value:0}}};
  const root=new T.Group();world.add(root);
+ const earth=await loadCountry({T,renderer,url,world,land,shared,fine}),lake=water({T,world,land,shared,dome:sky,sun}),growth=wild({T,renderer,world,land,shared,models,fine,sun});
  const fixed=surface(T,shared,['BAKED']),placed=surface(T,shared,['PLACED']),leaf=leafShadow(T,shared);
  const still=(m,shadow)=>{const o=new T.Mesh(geometry(T,bin,m),fixed);o.castShadow=shadow;o.receiveShadow=true;o.matrixAutoUpdate=false;root.add(o);return o};
- for(const b of meta.blocks)still(b,true);still(meta.street,false);still(meta.land,false);
+ for(const b of meta.blocks)tag(still(b,true),2);still(meta.street,false);
 
  // Placed copies: matrices and tints are ready made; each look around picks who is drawn, near or far version.
  const kinds=Object.entries(meta.assets).map(([name,a])=>{
@@ -83,15 +86,18 @@ export async function loadTown({T,renderer,url,world,size}){
   for(const [ax,ay,bx,by,top] of fronts){const ex=bx-ax,ey=by-ay,k=ux*ey-uy*ex;if(Math.abs(k)<1e-6)continue;const t=((ax-x)*ey-(ay-y)*ex)/k;if(t<=0||z+t*rise>top)continue;const s=((ax-x)*uy-(ay-y)*ux)/k;if(s>=0&&s<=1)return 0}
   return 1
  }
- return {meta,ground,shared,root,light,sunlit,visible,kinds,move,
-  // Call every frame with the camera position; the detail follows in 3 m steps.
-  update(p,time){shared.uniforms.clock.value=time;if(Math.hypot(p.x-eye.x,p.y-eye.y)>3||Math.abs(p.z-eye.z)>1.5){Object.assign(eye,{x:p.x,y:p.y,z:p.z});refresh();return true}},
-  // One reflection probe from the middle of the Corso serves paint, glass and wet stone alike.
-  capture(){
-   const at=meta.probe,target=new T.WebGLCubeRenderTarget(256,{type:T.HalfFloatType}),camera=new T.CubeCamera(.2,900,target);camera.position.set(...at);
-   this.update(camera.position,0);world.add(camera);const auto=renderer.autoClear;renderer.autoClear=true;camera.update(renderer,world);renderer.autoClear=auto;world.remove(camera);
-   const pmrem=new T.PMREMGenerator(renderer);shared.sky=pmrem.fromCubemap(target.texture).texture;pmrem.dispose();target.dispose();
-   for(const m of [fixed,placed]){m.envMap=shared.sky;m.needsUpdate=true}
-   return shared.sky
+ const outside=(x,y)=>!land.inside(x,y,-4);
+ return {floor:-160,parts:{town:root,earth:earth.root,growth:growth.root,lake},meta:joined(meta,landMeta),ground,land,shared,root,light:(x,y,out)=>outside(x,y)?earth.light(x,y,out):light(x,y,out),sunlit:(x,y,z)=>outside(x,y)&&!land.inside(x,y,60)?earth.light(x,y).sun:sunlit(x,y,z),visible,kinds,move,
+  // Call every frame with the camera; the detail follows in steps of a few metres.
+  update(camera,time){
+   const p=camera.position;shared.uniforms.clock.value=time;earth.update(p);growth.update(camera);
+   if(Math.hypot(p.x-eye.x,p.y-eye.y)>3||Math.abs(p.z-eye.z)>1.5){Object.assign(eye,{x:p.x,y:p.y,z:p.z});refresh()}
+  },
+  // What this camera sees of the plants; the mirrors ask for themselves.
+  look:growth.look,
+  // The first reflections; from then on they follow the car. warm(): makes the shaders for all that stands here by now.
+  async capture(camera,warm){
+   const p=camera.position;earth.update(p);growth.update(camera,true);Object.assign(eye,{x:p.x,y:p.y,z:p.z});refresh();
+   const probe=this.mirror=reflections({T,renderer,world,look:c=>growth.look(c,false),size:fine?128:64});shared.sky=probe.texture;for(const m of shared.wantsSky){m.envMap=shared.sky;m.needsUpdate=true}shared.wantsSky.length=0;await warm();probe.take(p);return shared.sky
   }}
 }
