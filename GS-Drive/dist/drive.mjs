@@ -1,9 +1,9 @@
 import {loadProving} from './proving.mjs?v=3';
 import {loadTown} from './town.mjs?v=14';
-import {traffic} from './traffic.mjs?v=6';
+import {traffic} from './traffic.mjs?v=7';
 import {life} from './life.mjs?v=3';
 import {GS_BOX} from './contact.mjs?v=1';
-import {loadFleet,townSounds} from './fleet.mjs?v=10';
+import {loadFleet,townSounds} from './fleet.mjs?v=11';
 import {MAPS,chosen,remember} from './maps.mjs?v=6';
 import {board} from './board.mjs?v=3';
 import {lighting} from './lighting.mjs?v=10';
@@ -11,7 +11,7 @@ import {createDriver} from './driver.mjs?v=19';
 import * as T from './three.mjs';
 import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=12';
 import {loadExterior,tag,PAINTS} from './exterior.mjs?v=9';
-import {multiplayer} from './multiplayer.mjs?v=7';
+import {multiplayer} from './multiplayer.mjs?v=8';
 import {lobby} from './lobby.mjs?v=1';
 import {touchControls} from './touch.mjs?v=2';
 import {get} from './files.mjs?v=1'
@@ -351,7 +351,7 @@ function honk(){
  noises.horn(0,0,1,false,true);streets.horn(car.x,car.y);town.honk(car.x,car.y)
 }
 async function fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}}
-const driving=['Space','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','KeyC','KeyV']
+const driving=['Space','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','KeyC','KeyV','KeyT']
 addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey||!renderer)return
  if(driving.includes(e.code))e.preventDefault()
@@ -367,6 +367,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyN'){panel?.toggle();return}
  if(e.code==='KeyB'){pause(true);desk.menu(MAPS.indexOf(place));return}
  if(e.code==='KeyV')switchView()
+ if(e.code==='KeyT')switchTraffic()
  if(paused&&driving.includes(e.code))pause(false)
  if(!paused){advance();keys[e.code]=1}
 })
@@ -426,6 +427,24 @@ function switchView(on=!chase.on){
  chase.on=on;chase.ready=false;viewChip.textContent=on?'Cockpit':'Third person'
  try{localStorage.setItem('gsDrive.view',on?'1':'0')}catch{}
 }
+// Traffic can be switched off (T on a keyboard). The chip shows what is on the road now, wish is this driver's own choice.
+// In a room it counts for everyone: the leader's browser runs the traffic, so the others ask it.
+const trafficChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Traffic on or off (T)'});
+trafficChip.style.position='static';trafficChip.classList.toggle('idle',fineChips);
+trafficChip.onclick=()=>{trafficChip.blur();if(paused)pause(false);switchTraffic()}
+let wish=saved('traffic',1)===1,flowing=wish;
+function flow(on){
+ flowing=on;streets?.flow(on);trafficChip.textContent='Traffic: '+(on?'on':'off');trafficChip.ariaPressed=String(on);lightRig?.refresh()
+}
+function switchTraffic(){
+ if(!streets)return
+ wish=!flowing;try{localStorage.setItem('gsDrive.traffic',wish?'1':'0')}catch{}
+ if(following())mp.flow(wish);else flow(wish)
+}
+function heardTraffic(data){
+ if(!streets)return
+ heard=performance.now();streets.apply(data);const on=data[0].length>0;if(on!==flowing)flow(on)
+}
 // The share of the way from a to b that keeps clear of every house and wall. Posts are too thin to count.
 const AIR=.45;   // more than the near plane's reach, or the camera would look through the wall beside it
 function openWay(ground,a,b){
@@ -447,7 +466,7 @@ function openWay(ground,a,b){
 function pastCars(a,b,up){
  let free=1;const dx=b.x-a.x,dy=b.y-a.y,dz=b.z+up-a.z
  for(const o of streets?.cars||[]){
-  if(o.away||Math.abs(o.x-a.x)+Math.abs(o.y-a.y)>16)continue
+  if(Math.abs(o.x-a.x)+Math.abs(o.y-a.y)>16)continue
   // Clip the line against the car's box, with some air around it.
   const c=Math.cos(o.a),s=Math.sin(o.a),x=a.x-o.x,y=a.y-o.y,{nose,tail,side}=o.box,height=o.kind.box[3];let from=0,to=1;
   for(const [at,go,low,high] of [[c*x+s*y,c*dx+s*dy,-tail-.35,nose+.35],[c*y-s*x,c*dy-s*dx,-side-.25,side+.25],[a.z-o.z,dz,0,height+.6]]){
@@ -578,11 +597,12 @@ async function start(){
  }
  cam.layers.enable(3)
  exteriorModel=()=>exterior??=loadExterior(T,url,renderer,sky,env)
- mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel,map:place.id,onTravel:id=>{const i=MAPS.findIndex(m=>m.id===id);if(i>=0&&MAPS[i]!==place)travel(i,false)},onTraffic:data=>{heard=performance.now();streets?.apply(data)},onBump:data=>streets?.bump(data)})
+ mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel,map:place.id,onTravel:id=>{const i=MAPS.findIndex(m=>m.id===id);if(i>=0&&MAPS[i]!==place)travel(i,false)},onTraffic:heardTraffic,onFlow:flow,onBump:data=>streets?.bump(data)})
  panel=lobby(mp,PAINTS,{onOpen:()=>pause(true),onClose:()=>pause(false)})
  pads=touchControls((code,on)=>{advance();if(on){unlock();if(paused)pause(false)}keys[code]=on?1:0;if(on&&code==='KeyH')honk()})
  const corner=document.createElement('div'),mapChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Change map (B)',textContent:'Maps'});
- corner.className='mp';corner.style.cssText='position:fixed;top:14px;right:14px;z-index:5;display:flex;gap:8px';mapChip.style.position='static';mapChip.classList.toggle('idle',fineChips);mapChip.onclick=()=>{mapChip.blur();pause(true);desk.menu(index)};
+ corner.className='mp';corner.style.cssText='position:fixed;top:14px;right:14px;z-index:5;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:calc(100vw - 160px)';mapChip.style.position='static';mapChip.classList.toggle('idle',fineChips);mapChip.onclick=()=>{mapChip.blur();pause(true);desk.menu(index)};
+ if(streets){corner.append(trafficChip);flow(wish);mp.subscribe(()=>{if(!mp.code&&flowing!==wish)flow(wish)})}
  corner.append(mapChip,viewChip);document.body.append(corner);switchView(chase.on)
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  // The car's own body: ready before the first outside view, or fetched quietly behind the wheel.

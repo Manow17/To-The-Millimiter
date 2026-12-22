@@ -28,6 +28,7 @@ Press B, or click Maps in the top-right corner, to open the departures board. Pi
 | Mute or unmute | M |
 | Fullscreen | F |
 | Horn | H |
+| Traffic on or off | T or the chip in the top-right corner |
 | Change map | B |
 | Multiplayer | N |
 | Third person | V or the chip in the top-right corner |
@@ -36,7 +37,7 @@ Use a modern browser with WebGL 2 and hardware acceleration. Click inside the ga
 
 ## Multiplayer
 
-Press N or click the chip in the top-left corner. Choose a name and paint, then create a room and send the invite link, or join with a friend's five-letter code. Up to 8 drivers share a map, and cars collide. The first driver's map counts for the whole room; if anyone picks another one, everybody travels along. In the town, the first driver's browser runs the traffic for all.
+Press N or click the chip in the top-left corner. Choose a name and paint, then create a room and send the invite link, or join with a friend's five-letter code. Up to 8 drivers share a map, and cars collide. The first driver's map counts for the whole room; if anyone picks another one, everybody travels along. In the town, the first driver's browser runs the traffic for all, and anyone can switch it on or off for the whole room.
 
 It is peer to peer: browsers connect directly over WebRTC, and [Trystero](https://github.com/dmotz/trystero) uses public Nostr relays only to introduce them, so no game server exists. Each driver simulates their own car and streams its pose 20 times a second. Some strict corporate or mobile networks block direct connections.
 

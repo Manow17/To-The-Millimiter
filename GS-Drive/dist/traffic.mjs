@@ -78,8 +78,10 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
  // Fill the streets.
  crowd=[{...meta.spawn,...{a:meta.spawn.a}}];
  for(const [x,y,a] of meta.parked){const kind=draw(kinds.filter(k=>k.box[2]<.93&&k.id!=='vigile'),k=>MIX[k.id]||2),c=make(kind,{parked:true,x,y,a,home:[x,y,a]});settle(c);cars.push(c)}
- for(let i=0;i<count;i++){const c=make(draw(kinds,k=>(MIX[k.id]||2)/(1+3*cars.filter(o=>!o.parked&&o.kind===k).length)));if(enter(c,false))cars.push(c)}
- const moving=cars.filter(c=>!c.parked);
+ const roster=[];for(let i=0;i<count;i++){const c=make(draw(kinds,k=>(MIX[k.id]||2)/(1+3*cars.filter(o=>!o.parked&&o.kind===k).length)));if(enter(c,false)){cars.push(c);roster.push(c)}}
+ // The first so many of the roster are out driving, always at the end of cars. The others do not exist for anyone.
+ const moving=[...roster];let wanted=roster.length;
+ const join=()=>{const c=roster[moving.length];moving.push(c);cars.push(c)},trim=n=>{while(moving.length>n){release(moving.pop());cars.pop()}};
 
  // What is in the way: the first thing whose body reaches into this car's corridor.
  function sense(c){
@@ -102,7 +104,7 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
   const turn=c.path[0].lane?c.path[1]:null;c.stop=99;if(!turn)return
   const line=c.path[0].len-c.s-c.box.nose-.3;if(c.turn===turn||line>9+c.v*2)return
   const node=nodes[turn.node],size=c.box.nose+c.box.tail+2,room=cars.every(o=>o===c||o.path?.[0]!==turn.to||o.s-o.box.tail>size||o.v>2.5);
-  if(room&&!node.users.some(o=>turn.crosses.has(o.turn))){c.turn=turn;node.users.push(c)}else c.stop=Math.max(.02,line)
+  if(room&&!node.users.some(o=>turn.crosses.has(o.turn))){release(c);c.turn=turn;node.users.push(c)}else c.stop=Math.max(.02,line)
  }
  const release=c=>{if(c.turn){const u=nodes[c.turn.node].users,i=u.indexOf(c);if(i>=0)u.splice(i,1);c.turn=null}};
  function honk(c,long){events.push({type:'horn',x:c.x,y:c.y,pitch:c.pitchOf,long});c.flash=.5}
@@ -181,12 +183,11 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
   cars,moving,events,tracks,nodes,
   // Move everything on by dt. Knocks happen in between, at the car's own physics rate (collide).
   run(dt,player,others=[]){
-   crowd=[person(player,true),...others.map(o=>person(o,true))];clock+=Math.min(dt,1.2);while(clock>=TICK){clock-=TICK;tick()}
+   crowd=[person(player,true),...others.map(o=>person(o,true))];if(!follower&&moving.length<wanted&&enter(roster[moving.length],true))join();clock+=Math.min(dt,1.2);while(clock>=TICK){clock-=TICK;tick()}
    close=cars.filter(c=>Math.abs(c.x-player.x)<8&&Math.abs(c.y-player.y)<8)
   },
   collide(car,M,Izz,report){
    for(const c of close){
-    if(c.away)continue
     if(Math.abs((car.h||0)-c.z)>1.5)continue
     const b=motion(c),hit=overlap(car,b,GS_BOX,c.box);if(!hit)continue
     if(hit.depth>1)continue   // born inside each other: let them drive apart
@@ -195,13 +196,15 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
    }
   },
   horn(x,y){for(const c of moving)if(Math.hypot(c.x-x,c.y-y)<26&&chance()<.55)c.answer=.35+chance()*.9},
+  // Traffic on or off. Off clears the road at once; on, cars turn up one by one where nobody is looking.
+  flow(on){wanted=on?roster.length:0;if(!on)trim(0)},
   // Multiplayer: one driver's browser runs the traffic; the others follow it.
-  follow(on){if(on!==follower){follower=on;if(!on)for(const c of moving)if(c.away){c.away=false;enter(c,true)}for(const n of nodes)n.users.length=0;for(const c of moving)c.turn=null}},
+  follow(on){if(on!==follower){follower=on;for(const n of nodes)n.users.length=0;for(const c of moving)c.turn=null}},
   state(){const r=v=>Math.round(v*100)/100;return [moving.map(c=>[c.path[0].id,r(c.s),c.path[1]?.id??-1,c.path[2]?.id??-1,r(c.v),r(c.ox),r(c.oy),r(c.oa),(c.brake?1:0)+c.blink*2+(c.flash>.3?8:0)]),cars.flatMap((c,i)=>c.parked&&(c.ox||c.oy||c.oa)?[[i,r(c.x),r(c.y),r(c.a)]]:[])]},
   apply([rows,shoved]){
-   moving.forEach((c,i)=>c.away=i>=rows.length);
+   const n=Math.min(rows.length,roster.length);trim(n);while(moving.length<n)join();
    rows.forEach((q,i)=>{const c=moving[i];if(!c||!Array.isArray(q)||!q.every(Number.isFinite)||!tracks[q[0]])return;const {x,y,a}=c;c.path=[q[0],q[2],q[3]].filter(t=>tracks[t]).map(t=>tracks[t]);c.s=q[1];if(c.prev&&c.prev.next.indexOf(c.path[0])<0)c.prev=null
-    c.v=q[4];c.ox=q[5];c.oy=q[6];c.oa=q[7];c.brake=!!(q[8]&1);c.blink=q[8]>>1&3;if(q[8]&8&&c.flash<.1)honk(c,false);place(c);const dx=x-c.x,dy=y-c.y,d=Math.hypot(dx,dy);if(d<6){c.ox+=dx*.8;c.oy+=dy*.8;c.oa+=wrap(a-c.a)*.8;place(c)}else settle(c)});
+    c.v=q[4];c.ox=q[5];c.oy=q[6];c.oa=q[7];c.brake=!!(q[8]&1);c.blink=q[8]>>1&3;if(q[8]&8&&c.flash<.1)honk(c,false);place(c);const dx=x-c.x,dy=y-c.y,d=Math.hypot(dx,dy);if(d<6){c.ox+=dx*.8;c.oy+=dy*.8;c.oa+=wrap(a-c.a)*.8;place(c)}else{c.z=0;settle(c)}});
    for(const [i,x,y,a] of shoved){const c=cars[i];if(!c?.parked||!Number.isFinite(x+y+a))continue;c.ox+=x-c.x;c.oy+=y-c.y;c.oa+=a-c.a;c.x=x;c.y=y;c.a=a;settle(c)}
   },
   bump([i,vx,vy,w]){const c=cars[i];if(c&&[vx,vy,w].every(Number.isFinite)){c.v=0;c.vx=clamp(vx,-15,15);c.vy=clamp(vy,-15,15);c.w=clamp(w,-5,5);c.hold=2}}

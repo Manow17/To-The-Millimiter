@@ -63,4 +63,12 @@ console.log('parked car shoved',Math.hypot(c.ox,c.oy),'striker keeps',p.u);asser
 const guest=traffic({meta,ground:town,kinds,count:34});guest.follow(true);let gap=0
 for(let i=0;i<1200;i++){streets.run(1/60,away);guest.run(1/60,away);if(i%9===0)guest.apply(JSON.parse(JSON.stringify(streets.state())));if(i>60)guest.moving.forEach((q,k)=>gap=Math.max(gap,Math.hypot(q.x-streets.moving[k].x,q.y-streets.moving[k].y)))}
 console.log('leader and guest differ by',gap);assert(gap<.4)
+// Traffic off empties the road for the leader and the guest; back on, everyone returns, and only out of sight.
+const calm=s=>s.moving.length===0&&s.cars.every(c=>c.parked)&&s.nodes.every(n=>!n.users.length),sync=()=>guest.apply(JSON.parse(JSON.stringify(streets.state()))),parked=streets.cars.length-streets.moving.length
+streets.flow(false);sync();for(let i=0;i<120;i++){streets.run(1/60,away);guest.run(1/60,away)}
+assert(calm(streets)&&calm(guest)&&streets.cars.length===parked)
+const shy=traffic({meta,ground:town,kinds,count:34,hidden:(x,y)=>Math.hypot(x,y-16)>60});shy.flow(false);shy.flow(true);let seen=0
+for(let i=0;i<600;i++){const n=shy.moving.length;shy.run(1/60,away);const c=shy.moving[n];if(c&&Math.hypot(c.x,c.y-16)<59)seen++}
+streets.flow(true);for(let i=0;i<600;i++){streets.run(1/60,away);guest.run(1/60,away);if(i%9===0)sync()}
+console.log('traffic back on',streets.moving.length,guest.moving.length,shy.moving.length,'popped up in sight',seen);assert(streets.moving.length===34&&guest.moving.length===34&&shy.moving.length===34&&seen===0)
 console.log('Town checks passed')

@@ -43,7 +43,7 @@ export async function loadFleet({T,url,town,world,fine}){
   for(const m of models)for(const l of m.lods)if(l){for(const p of l.parts)p.count=0;l.wheels.count=0}
   for(const p of people)for(const o of p)o.count=0
   const e=camera.position;let busy=false;
-  for(const c of cars){if(c.shown=!c.away){c.far=Math.hypot(c.x-e.x,c.y-e.y);ball.center.set(c.x,c.y,c.z+.9);c.shown=c.far<34||c.far<240&&frustum.intersectsSphere(ball)}}
+  for(const c of cars){c.far=Math.hypot(c.x-e.x,c.y-e.y);ball.center.set(c.x,c.y,c.z+.9);c.shown=c.far<34||c.far<240&&frustum.intersectsSphere(ball)}
   const order=cars.filter(c=>c.shown).sort((a,b)=>a.far-b.far);let detailed=0;
   for(const c of order){
    const m=by.get(c.kind);let l=c.far<13&&detailed<7&&m.lods[0]?0:c.far<(fine?42:20)?1:2;let set=m.lods[l];while(set.parts[0].count>=PER[l]){if(++l>2)break;set=m.lods[l]}if(l>2)continue
