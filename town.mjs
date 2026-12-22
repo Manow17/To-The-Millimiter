@@ -1,7 +1,7 @@
 // Borgo Vespro: loads the town built by town/town.py, draws it and answers questions
 // about it (ground, walls, light and line of sight) for the car, the traffic and the cameras.
 import {terrain} from './terrain.mjs?v=3';
-import {loadLayers,geometry,surface,leafShadow} from './surface.mjs?v=8';
+import {loadLayers,geometry,surface,leafShadow} from './surface.mjs?v=20';
 import {get} from './files.mjs?v=1'
 const RAYS=720,TAU=2*Math.PI,wrap=a=>a-TAU*Math.floor(a/TAU);
 

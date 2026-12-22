@@ -1,4 +1,5 @@
-// SI units. Vehicle X forward, Y left, Z up. Four rotating wheels and a sprung body.
+// SI units. Vehicle X forward, Y left, Z up. Four rotating wheels, a sprung body and a shell that crumples (crash.mjs).
+import {outline,Shell,scrape,bentWheel} from './crash.mjs?v=3'
 export const DT=1/360, M=1740, G=9.81, R=.322, Izz=2990, L=2.78;
 export const clamp=(a,b,c)=>Math.min(c,Math.max(b,a));
 const mix=(a,b,k)=>a+(b-a)*k;
@@ -7,21 +8,28 @@ const curve=[[0,102],[800,155],[1500,201],[2600,245],[3800,270],[4800,285],[5800
 const torque=r=>{for(let i=1;i<curve.length;i++)if(r<=curve[i][0])return mix(curve[i-1][1],curve[i][1],(r-curve[i-1][0])/(curve[i][0]-curve[i-1][0]));return 0};
 const approach=(a,b,rate,dt)=>a+clamp(b-a,-dt*rate,dt*rate);
 const spring=(s,x,v,goal,w,d,t)=>{s[v]+=((goal-s[x])*w*w-2*d*w*s[v])*t;s[x]+=s[v]*t};
-// Body box for walls: bumpers at x 2.28 and -2.62, sides at y .84, up to 1.4 m above the ground.
-// Wheels climb anything up to CLIMB; taller faces are walls, shorter ones steps. Pitch and roll stop short of a rollover.
-const NOSE=2.28,TAIL=2.62,SIDE=.84,MID=(NOSE-TAIL)/2,HALF_L=(NOSE+TAIL)/2,CLIMB=.6,ROOF=1.4,TIP=1.1,LEAN=.7,IP=2770,IR=762;
+// Bumpers at x 2.28 and -2.62. Wheels climb anything up to CLIMB; taller faces are walls, shorter ones steps.
+// Pitch and roll stop short of a rollover.
+const NOSE=2.28,TAIL=2.62,MID=(NOSE-TAIL)/2,HALF_L=(NOSE+TAIL)/2,CLIMB=.6,TIP=1.1,LEAN=.7,IP=2770,IR=762;
+export const RING=outline({nose:NOSE,tail:TAIL,side:.86},M,Izz);
+// An airbag fires when the car loses this much forward speed within a tenth of a second (m/s), as in a 22 km/h wall hit.
+const BAG=6.2;
+// How far belt, seat and side glass let the driver's head go: position, speed, limits.
+const REACH=[['hx','dx',-.13,.25],['hy','dy',-.17,.17],['nod','dnod',-.22,.4],['tilt','dtilt',-.3,.3]];
 // An endless flat floor, for tests and until the map loads. height() also reports the slope.
 const FLAT={height:(x,y,top,slope)=>(slope.gx=slope.gy=0),walls:()=>[],spawn:{x:0,y:0,a:0}};
 const slope={gx:0,gy:0};
 const road=(x,y)=>.0016*Math.sin(x*1.52+y*.32)+.00065*Math.sin(x*3.71-y*2.35)+.00115*Math.sin(.53*x+.71*y)+.00056*Math.sin(5.3*y+1.41*x);
 export class GS {
- constructor(ground=FLAT){this.ground=ground;this.reset()}
+ constructor(ground=FLAT){this.ground=ground;this.shell=new Shell(RING);this.reset()}
  reset(){
  const {x,y,a}=this.ground.spawn,h=this.ground.height(x,y,Infinity,slope);
  Object.assign(this,{x,y,a,h,u:0,v:0,r:0,vz:0,pitch:0,q:0,roll:0,p:0,
    steer:0,steerRate:0,th:0,br:0,hand:0,gear:1,rpm:760,shift:0,swap:0,ax:0,ay:0,load:0,slip:0,abs:false,
    hx:0,hy:0,hz:0,dx:0,dy:0,dz:0,nod:0,dnod:0,tilt:0,dtilt:0,time:0,impact:0,distance:0,shock:0,
-   wheels:[1,-1,1,-1].map((s,i)=>({x:i<2?ax:-bx,y:s*(i<2?.7675:.7575),rpm:0,w:0,fx:0,fy:0,fz:0,abs:1,slip:0,lat:0,skid:0,road:h,gu:0,gv:0,front:i<2}))})
+   jolt:0,bag:0,leak:0,heat:0,life:1,seen:-1,
+   wheels:[1,-1,1,-1].map((s,i)=>({x:i<2?ax:-bx,y:s*(i<2?.7675:.7575),rpm:0,w:0,fx:0,fy:0,fz:0,abs:1,slip:0,lat:0,skid:0,road:h,gu:0,gv:0,front:i<2,toe:0,rub:0,flat:0}))});
+ this.shell.reset()
  }
  get speed(){return Math.hypot(this.u,this.v)}
  change(g){if(this.gear==g)return;this.gear=g;this.shift=.315;this.shock+=.095}
@@ -53,12 +61,12 @@ export class GS {
   }
   ratio=ratios[this.gear<0?0:this.gear]*finalDrive;
   const stall=760+this.th*1600, coupled=Math.max(0,out*ratio*9.5493);
-  const engineTarget=Math.max(stall,coupled+this.th*clamp(285-.038*coupled,12,270));
+  const engineTarget=this.life<.02?0:Math.max(stall,coupled+this.th*clamp(285-.038*coupled,12,270));
   this.rpm=mix(this.rpm,Math.min(6650,engineTarget),1-Math.exp(-dt*(this.shift>0?10:17)))
   const converter=1+.49*clamp(1-coupled/Math.max(1,this.rpm),0,1)**1.5;
   const powercut=this.shift>0?1-.83*Math.sin(Math.PI*this.shift/.315):1;
   const overrun=(1-this.th)*clamp((coupled-900)/550,0,1)*(9+.0058*this.rpm);
-  const engine=torque(this.rpm)*this.th*converter*powercut*(1-clamp((coupled-6350)/225,0,1))-overrun;
+  const engine=torque(this.rpm)*this.life*this.th*converter*powercut*(1-clamp((coupled-6350)/225,0,1))-overrun;
   const drive=Math.min(engine*ratio*.876,2240+Math.min(510,Math.abs(this.u)*63))*(rev?-1:1)*(1-this.hand);
   this.load=engine/285
   const ca=Math.cos(this.a),sa=Math.sin(this.a);
@@ -77,14 +85,14 @@ export class GS {
     // The ground pushes along its normal: on slopes part of the load acts along the road.
     const gu=z.gu=clamp(slope.gx*ca+slope.gy*sa,-3,3),gv=z.gv=clamp(slope.gy*ca-slope.gx*sa,-3,3);
     FX-=fz*gu;FY-=fz*gv;YAW+=y*fz*gu-x*fz*gv;
-    const st=fr?Math.atan2(Math.tan(this.steer),1-y*Math.tan(this.steer)/L):0;
+    const st=(fr?Math.atan2(Math.tan(this.steer),1-y*Math.tan(this.steer)/L):0)+z.toe;
     const cs=Math.cos(st),sn=Math.sin(st),vx=this.u-this.r*y,vy=this.v+this.r*x;
     const lon=vx*cs+vy*sn,lat=-vx*sn+vy*cs;
     const denom=Math.max(2.3,Math.abs(lon)),k=(R*z.w-lon)/denom;
     if(this.br>.12&&Math.abs(lon)>2.6&&(fr||this.hand<.08)&&k*Math.sign(lon)<-.155){z.abs=Math.max(.08,z.abs-dt*18)}
     else z.abs=Math.min(1,z.abs+dt*4.8)
     this.abs||=z.abs<.96&&this.br>.15;
-    const brake=(fr?2320:1090)*this.br*z.abs+(fr?0:3290*this.hand);
+    const brake=(fr?2320:1090)*this.br*z.abs+(fr?0:3290*this.hand)+z.rub;
     const tq=fr?0:drive*.5;
     const inertia=fr?1.48:2.06;
     // Implicit wheel/ground coupling stabilises static contact through zero velocity.
@@ -92,7 +100,7 @@ export class GS {
     const release=brake*dt/inertia;
     const omega=approach(free,0,1,release);
     const longitudinal=(omega*R-lon)/denom, lateral=-lat/denom;
-    const mu=1.015*clamp(1-.105*(fz/ref-1),.76,1.17);
+    const mu=1.015*clamp(1-.105*(fz/ref-1),.76,1.17)*(1-.38*z.flat);
     const sx=longitudinal*10.8,sy=lateral*(fr?7.45:8.13), mag=Math.max(.000001,Math.hypot(sx,sy));
     const grip=mu*fz*Math.sin(1.63*Math.atan(mag-.19*(mag-Math.atan(mag))));
     const stiffness=grip*10.8/mag/denom;
@@ -148,7 +156,7 @@ export class GS {
   }
   this.a+=da;this.x+=(ca*this.u-sa*this.v)*dt;this.y+=(sa*this.u+ca*this.v)*dt;
   this.distance+=speed*dt;
-  this.walls()
+  this.walls(dt)
   this.ax=mix(this.ax,FX/M,1-Math.exp(-dt*19));this.ay=mix(this.ay,FY/M,1-Math.exp(-dt*19))
   const decel=-this.ax/G,side=-this.ay/G,catchBelt=Math.max(0,decel)*this.hand
   spring(this,'hx','dx',clamp(decel*(decel>0?.127:.069)+catchBelt*.092,-.069,.145),15,.64,dt)
@@ -156,31 +164,32 @@ export class GS {
   spring(this,'hz','dz',clamp(-FZ/M*.0023-.023*Math.max(0,decel),-.04,.035),19,.66,dt)
   spring(this,'nod','dnod',clamp((decel*.078+catchBelt*.09)-this.q*.055,-.075,.115),16,.655,dt)
   spring(this,'tilt','dtilt',side*.054-this.p*.061,12,.715,dt)
+  for(const [x,v,low,high] of REACH)if(this[x]<low||this[x]>high){this[x]=clamp(this[x],low,high);this[v]*=-.2}
  }
- // Separate the body box from nearby walls (SAT against each segment), with a bounce at the contact.
- walls(){
-  const c=Math.cos(this.a),s=Math.sin(this.a);
-  for(const w of this.ground.walls(this.x+c*MID,this.y+s*MID,HALF_L+1)){
-   // Compare heights where the wall meets the body, which may be pitched up a ramp.
-   const cx=this.x+c*MID,cy=this.y+s*MID,along=clamp(((w.ax+w.bx)/2-this.x)*c+((w.ay+w.by)/2-this.y)*s,-TAIL,NOSE),base=this.h+Math.sin(this.pitch)*along;
-   if(w.top-w.bottom<CLIMB||w.top<base+CLIMB||w.bottom>base+ROOF)continue
-   let depth=Infinity,nx=0,ny=0;
-   for(const[ax,ay]of[[c,s],[-s,c],[w.nx,w.ny]]){
-    const reach=HALF_L*Math.abs(c*ax+s*ay)+SIDE*Math.abs(-s*ax+c*ay),mid=cx*ax+cy*ay;
-    const p=w.ax*ax+w.ay*ay,q=w.bx*ax+w.by*ay,lo=Math.min(p,q),hi=Math.max(p,q);
-    const over=Math.min(hi-(mid-reach),mid+reach-lo);if(over<=0){depth=0;break}
-    if(over<depth){depth=over;const d=mid>(lo+hi)/2?1:-1;nx=ax*d;ny=ay*d}
-   }
-   if(!depth)continue
-   // Contact: the deepest body corner against a wall face, else the wall end inside the body.
-   const eu=c*nx+s*ny,ev=-s*nx+c*ny;let px,py;
-   // A square hit spreads along the whole bumper: blend from corner to mid-edge.
-   if(nx===w.nx||nx===-w.nx){const su=clamp(eu/.05,-1,1)*HALF_L,sv=clamp(ev/.05,-1,1)*SIDE;px=cx-su*c+sv*s;py=cy-su*s-sv*c}
-   else[px,py]=(w.ax*nx+w.ay*ny)>(w.bx*nx+w.by*ny)?[w.ax,w.ay]:[w.bx,w.by]
-   this.x+=nx*depth;this.y+=ny*depth;
-   const rx=px-this.x,ry=py-this.y,cross=rx*ny-ry*nx,vn=this.u*eu+this.v*ev+this.r*cross;
-   if(vn<0){const j=-1.13*vn/(1/M+cross*cross/Izz);this.u+=eu*j/M;this.v+=ev*j/M;this.r+=j*cross/Izz;
-    this.impact=Math.max(this.impact,Math.min(1,-vn/13));this.dx-=eu*Math.min(1.95,j/M*.15);this.dy-=ev*Math.min(1.12,j/M*.1)}
+ // Walls push back through the crumpling shell.
+ walls(dt){
+  this.shell.calm(dt);
+  const c=Math.cos(this.a),s=Math.sin(this.a),q=scrape(this,this.shell,this.ground.walls(this.x+c*MID,this.y+s*MID,HALF_L+1),dt);
+  if(q.fx||q.fy)this.push(q.fx,q.fy,q.m,dt)
+  this.wear(dt)
+ }
+ // A crash force in the car's own frame. It acts below the centre of mass, so the far end lifts, and belts catch the driver.
+ push(fx,fy,m,dt){
+  const du=fx/M*dt,dv=fy/M*dt;this.u+=du;this.v+=dv;this.r+=m/Izz*dt;this.q+=.08*fx/IP*dt;this.p+=.045*fy/IR*dt;
+  this.impact=Math.max(this.impact,Math.min(1,Math.hypot(fx,fy)/M/G/32));
+  this.dx-=du*.22;this.dy-=dv*.16;this.dnod-=du*.34;this.dtilt-=dv*.2;
+  this.jolt-=du;if(this.jolt>BAG&&!this.bag)this.bag=this.time
+ }
+ // What the damage does: bent wheels pull and drag, a split radiator slowly cooks the engine.
+ wear(dt){
+  this.jolt*=Math.exp(-dt/.09);
+  if(this.leak&&this.heat<1.4){this.heat+=this.leak*(.35+.65*this.rpm/5000)*dt/26;if(this.heat>1)this.life=Math.max(0,this.life-dt*.16)}
+  if(this.seen===this.shell.version)return;this.seen=this.shell.version;
+  const nose=this.shell.worst((x,y)=>x>2.1&&Math.abs(y)<.5);
+  for(const z of this.wheels){
+   const bent=bentWheel(this.shell,z.x,z.y);
+   z.toe=Math.sign(z.y)*bent*(z.front?.42:.25);z.rub=1500*bent*bent;z.flat=clamp((bent-.3)*6,0,1)
   }
+  this.leak=clamp((nose-.24)*3,0,1);if(this.heat<1)this.life=1-.75*clamp((nose-.5)/.45,0,1)**2
  }
 }

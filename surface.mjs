@@ -2,6 +2,7 @@
 // and small extras per vertex kind (repaintable, glass, lamps, leaves, windows). Buildings, props and traffic
 // share it, so hundreds of different objects draw with a handful of programs.
 import {get} from './files.mjs?v=1'
+import {bendShaders,HAIRLINE} from './dents.mjs?v=12'
 export const KIND={paint:1,glass:2,head:3,tail:4,left:5,right:6,beacon:7,leaf:8,lamp:9,window:10};
 const NAMES=['plain','plaster','peeling','ashlar','cobbles','slabs','roof','planks','brick','fabric','travertine','asphalt','leaves','signs','posters'];
 
@@ -79,7 +80,7 @@ vec4 spline(float f){float g=1.-f;return vec4(g*g*g,4.-6.*f*f+3.*f*f*f,4.-6.*g*g
 float softShadow(sampler2D map,vec2 size,float bias,float radius,vec4 at){
  at.xyz/=at.w;at.z+=bias;if(min(min(at.x,at.y),at.z)<0.||max(max(at.x,at.y),at.z)>1.)return 1.;
  vec2 t=at.xy*size-.5,base=floor(t);vec4 u=spline(t.x-base.x),v=spline(t.y-base.y);float lit=0.;
- for(int j=0;j<4;j++)for(int i=0;i<4;i++)lit+=u[i]*v[j]*texture2DCompare(map,(base+vec2(i,j)-.5)/size,at.z);
+ for(int j=0;j<4;j++)for(int i=0;i<4;i++)lit+=u[i]*v[j]*step(at.z,unpackRGBAToDepth(textureLod(map,(base+vec2(i,j)-.5)/size,0.)));
  return lit;
 }
 #endif`;
@@ -115,15 +116,20 @@ const LIGHT=`#include <lights_fragment_maps>
 const GLOW=`#include <emissivemap_fragment>
  if(vKind==${KIND.lamp})totalEmissiveRadiance+=vec3(1.,.72,.36)*1.5;
  #ifdef SIGNALS
-  if(vKind==${KIND.head})totalEmissiveRadiance+=vec3(1.,.95,.82)*vSignals.w*1.3;
-  if(vKind==${KIND.tail})totalEmissiveRadiance+=vec3(1.,.03,.015)*(.12+vSignals.x*2.2);
-  if(vKind==${KIND.left})totalEmissiveRadiance+=vec3(1.,.38,.02)*vSignals.y*2.4;
-  if(vKind==${KIND.right})totalEmissiveRadiance+=vec3(1.,.38,.02)*vSignals.z*2.4;
+  float bulb=1.;
+  #ifdef DENTED
+   bulb=step(vHurt,.6);   // smashed lamps stay dark
+  #endif
+  if(vKind==${KIND.head})totalEmissiveRadiance+=vec3(1.,.95,.82)*vSignals.w*1.3*bulb;
+  if(vKind==${KIND.tail})totalEmissiveRadiance+=vec3(1.,.03,.015)*(.12+vSignals.x*2.2)*bulb;
+  if(vKind==${KIND.left})totalEmissiveRadiance+=vec3(1.,.38,.02)*vSignals.y*2.4*bulb;
+  if(vKind==${KIND.right})totalEmissiveRadiance+=vec3(1.,.38,.02)*vSignals.z*2.4*bulb;
  #endif
  if(vKind==${KIND.beacon})totalEmissiveRadiance+=vec3(.02,.12,1.)*pow(.5+.5*sin(clock*9.+vHere.y*6.),6.)*3.;`;
 
 // flags: BAKED (own light per vertex), PLACED (instanced, tinted), SIGNALS (lamps per instance), GLASS (see-through pass).
-export function surface(T,shared,flags,options={}){
+// dents: the field that bends crashed cars, for materials whose copies carry a wreck attribute.
+export function surface(T,shared,flags,options={},dents=null){
  const m=new T.MeshStandardMaterial({envMap:shared.sky,envMapIntensity:1,side:T.DoubleSide,...options}),defines=flags.map(f=>'#define '+f+'\n').join('');
  m.onBeforeCompile=s=>{
   Object.assign(s.uniforms,shared.uniforms);
@@ -142,9 +148,10 @@ export function surface(T,shared,flags,options={}){
   s.fragmentShader=defines+FRAGMENT+s.fragmentShader.replace('#include <map_fragment>',COLOUR+(flags.includes('GLASS')?`
    if(vKind!=${KIND.glass})discard;`:flags.includes('CLEAR')?`
    if(vKind==${KIND.glass})discard;`:'')).replace('#include <shadowmap_pars_fragment>',SHADOW).replace('#include <roughnessmap_fragment>','float roughnessFactor=vLayer==0?vLook.x:clamp(vLook.x*relief.b*1.15,.05,1.);').replace('#include <metalnessmap_fragment>','float metalnessFactor=vLook.y;')
-   .replace('#include <normal_fragment_begin>',NORMAL).replace('#include <emissivemap_fragment>',GLOW).replace('#include <lights_fragment_begin>',lights).replace('#include <lights_fragment_maps>',LIGHT)
+   .replace('#include <normal_fragment_begin>',NORMAL).replace('#include <emissivemap_fragment>',GLOW).replace('#include <lights_fragment_begin>',lights).replace('#include <lights_fragment_maps>',LIGHT);
+  if(dents){s.uniforms.dents=dents.uniform;s.uniforms.hairline=HAIRLINE;bendShaders(s,'wreck',{glass:flags.includes('GLASS'),instanced:true})}
  };
- m.customProgramCacheKey=()=>flags.join();return m
+ m.customProgramCacheKey=()=>flags.join()+(dents?' dented':'');return m
 }
 // Shadow caster that respects the gaps between leaves.
 export function leafShadow(T,shared){

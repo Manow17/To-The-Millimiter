@@ -8,7 +8,7 @@ const CSS=`
 .mp-dot{width:8px;height:8px;border-radius:50%;background:#7b8285}.mp-dot.on{background:#56e48f;box-shadow:0 0 8px #56e48f}.mp-dot.wait{background:#f3b94a;animation:mp-pulse 1s infinite}
 @keyframes mp-pulse{50%{opacity:.3}}
 .mp-veil{position:fixed;inset:0;z-index:6;display:grid;place-items:center;background:rgba(6,8,9,.42);backdrop-filter:blur(3px)}
-.mp-veil[hidden]{display:none}
+.mp-veil[hidden],.mp-chip[hidden]{display:none}
 .mp-card{width:min(380px,calc(100vw - 28px));padding:22px;border:1px solid var(--line);border-radius:18px;background:rgba(18,21,23,.92);box-shadow:0 24px 60px rgba(0,0,0,.45)}
 .mp-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:16px}
 .mp h2{margin:0;font-size:19px;font-weight:650;letter-spacing:.01em}

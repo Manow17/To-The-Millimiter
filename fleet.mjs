@@ -1,8 +1,10 @@
 // Draws the traffic: every model instanced in three levels of detail, with turning wheels, working lamps and
 // see-through glass up close, plus the sounds the drivers make.
-import {geometry,surface} from './surface.mjs?v=8';
-import {loadBin} from './town.mjs?v=14';
+import {surface} from './surface.mjs?v=20';
+import {loadBin} from './town.mjs?v=15';
 import {get} from './files.mjs?v=1'
+import {bentWheel} from './crash.mjs?v=3'
+import {heardAt} from './crunch.mjs?v=2'
 const PER=[6,48,110],SHIRTS=[[.62,.60,.55],[.05,.12,.26],[.45,.06,.05],[.75,.52,.16],[.10,.24,.15],[.55,.70,.78],[.03,.03,.035]],clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),linear=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
 
 // Expand packed vertices (16-bit positions, palette index) into the attributes of the town's surface.
@@ -17,9 +19,9 @@ function unpack(T,bin,m,step,palette){
  g.setIndex(new T.BufferAttribute(m.n>65535?new Uint32Array(bin,m.x,m.i):new Uint16Array(bin,m.x,m.i),1));return g
 }
 
-export async function loadFleet({T,url,town,world,fine}){
+export async function loadFleet({T,url,town,world,fine,dents}){
  const [meta,far,near]=await Promise.all([get(url('traffic.json')).then(r=>r.json()),loadBin(url('traffic.bin')),fine&&loadBin(url('traffic_near.bin'))]);
- const shared=town.shared,flags=['PLACED','SIGNALS'],paint=surface(T,shared,flags),clear=surface(T,shared,[...flags,'CLEAR']),glass=surface(T,shared,[...flags,'GLASS'],{transparent:true,opacity:.3,depthWrite:false}),group=new T.Group();world.add(group);
+ const shared=town.shared,flags=['PLACED','SIGNALS'],paint=surface(T,shared,flags,{},dents),clear=surface(T,shared,[...flags,'CLEAR'],{},dents),glass=surface(T,shared,[...flags,'GLASS'],{transparent:true,opacity:.3,depthWrite:false},dents),shade=dents.shadow(),group=new T.Group();world.add(group);
  for(const m of [paint,clear,glass])m.envMap=shared.sky
  const models=meta.cars.map(kind=>{
   const colours=kind.colors.map(c=>[1,3,5].map(i=>linear(parseInt(c.slice(i,i+2),16)/255))),lods=[0,1,2].map(l=>{
@@ -27,6 +29,7 @@ export async function loadFleet({T,url,town,world,fine}){
    const bin=l?far:near,make=(m,part,material,shadow)=>{
     const o=new T.InstancedMesh(part,material,PER[l]*(m===kind.wheel[l]?kind.wheels.length:1)),n=o.count;
     part.setAttribute('tint',new T.InstancedBufferAttribute(new Float32Array(n*4),4).setUsage(T.DynamicDrawUsage));part.setAttribute('signals',new T.InstancedBufferAttribute(new Float32Array(n*4),4).setUsage(T.DynamicDrawUsage));
+    if(m!==kind.wheel[l]){part.setAttribute('wreck',new T.InstancedBufferAttribute(new Float32Array(n*4),4).setUsage(T.DynamicDrawUsage));o.customDepthMaterial=shade}
     o.instanceMatrix.setUsage(T.DynamicDrawUsage);o.frustumCulled=false;o.castShadow=shadow;o.receiveShadow=true;o.count=0;o.visible=false;group.add(o);return o
    };
    const body=unpack(T,bin,kind.body[l],meta.step,meta.palette),parts=[make(kind.body[l],body,l?paint:clear,true)];
@@ -49,26 +52,31 @@ export async function loadFleet({T,url,town,world,fine}){
    const m=by.get(c.kind);let l=c.far<13&&detailed<7&&m.lods[0]?0:c.far<(fine?42:20)?1:2;let set=m.lods[l];while(set.parts[0].count>=PER[l]){if(++l>2)break;set=m.lods[l]}if(l>2)continue
    if(!l)detailed++;busy||=c.far<40&&(c.v>.05||c.vx||c.vy)
    turn.setFromEuler(euler.set(c.roll,-c.pitch+c.dive,c.a,'ZYX'));frame.compose(place.set(c.x,c.y,c.z),turn,one);
-   const blink=c.blink&&clock%.7<.38,colour=m.colours[c.colour%m.colours.length],on=c.parked?0:1,put=(o,matrix,lift=0)=>{const i=o.count++;matrix.toArray(o.instanceMatrix.array,i*16);const {tint,signals}=o.geometry.attributes;tint.setXYZW(i,...colour,lift);signals.setXYZW(i,on&&c.brake?1:0,blink&&c.blink&1?1:0,blink&&c.blink&2?1:0,on*(c.flash>.1?1.6:.3))};
-   if(set.parts[1]){put(set.parts[0],frame);const o=set.parts[1];frame.toArray(o.instanceMatrix.array,(o.count++)*16);const {tint,signals}=o.geometry.attributes;tint.setXYZW(o.count-1,...colour,0);signals.setXYZW(o.count-1,0,0,0,0)}else put(set.parts[0],frame)
+   const [nose,tail,side,height]=c.kind.box,slot=dents.slot(c.shell,height),wreck=[slot?slot+height/10:0,nose,-tail,side];
+   const blink=c.blink&&clock%.7<.38,colour=m.colours[c.colour%m.colours.length],on=c.parked?0:1,put=(o,matrix,lift=0)=>{const i=o.count++;matrix.toArray(o.instanceMatrix.array,i*16);const {tint,signals}=o.geometry.attributes;tint.setXYZW(i,...colour,lift);signals.setXYZW(i,on&&c.brake?1:0,blink&&c.blink&1?1:0,blink&&c.blink&2?1:0,on*(c.flash>.1?1.6:.3));o.geometry.attributes.wreck?.setXYZW(i,...wreck)};
+   if(set.parts[1]){put(set.parts[0],frame);const o=set.parts[1];frame.toArray(o.instanceMatrix.array,(o.count++)*16);const {tint,signals}=o.geometry.attributes;tint.setXYZW(o.count-1,...colour,0);signals.setXYZW(o.count-1,0,0,0,0);o.geometry.attributes.wreck.setXYZW(o.count-1,...wreck)}else put(set.parts[0],frame)
    // Somebody at the wheel, wherever the glass is clear or there is no roof.
    if(!c.parked&&(!l||c.kind.id==='rondine'&&l===1)){
     const o=people[c.person%2][l],[x,y,z,s]=c.kind.seat;if(o.count<24){hub.compose(place.set(x,y,z),turn.identity(),one).scale(place.set(s,s,s));const i=o.count++;spot.multiplyMatrices(frame,hub).toArray(o.instanceMatrix.array,i*16);o.geometry.attributes.tint.setXYZW(i,...SHIRTS[c.person%SHIRTS.length],z)}
    }
-   for(const w of c.kind.wheels){turn.setFromEuler(euler.set(0,c.spin/w.r*(w.y<0?-1:1),(w.steer?c.steer:0)+(w.y<0?Math.PI:0),'ZYX'));hub.compose(place.set(w.x,w.y,w.r),turn,one);const s=w.r/c.kind.wheels[0].r;hub.scale(place.set(s,w.w,s));put(set.wheels,spot.multiplyMatrices(frame,hub),w.r)}
+   for(const w of c.kind.wheels){
+    // A bent wheel leans in and points its own way.
+    place.set(w.x,w.y,w.r);const bent=slot?bentWheel(c.shell,w.x,w.y):0;if(slot){dents.shift(c.shell,height,place);place.z=w.r;place.y-=Math.sign(w.y)*bent*.08}
+    turn.setFromEuler(euler.set(-bent*.5*Math.sign(w.y)*(w.y<0?-1:1),c.spin/w.r*(w.y<0?-1:1),(w.steer?c.steer:0)+(w.y<0?Math.PI:0)+Math.sign(w.y)*bent*.35,'ZYX'));hub.compose(place,turn,one);const s=w.r/c.kind.wheels[0].r;hub.scale(place.set(s,w.w,s));put(set.wheels,spot.multiplyMatrices(frame,hub),w.r)
+   }
   }
   for(const m of models)for(const l of m.lods)if(l)for(const o of [...l.parts,l.wheels])flush(o)
   for(const p of people)for(const o of p)flush(o)
   return busy
  }
- function flush(o){o.visible=o.count>0;if(o.count){o.instanceMatrix.needsUpdate=true;o.geometry.attributes.tint.needsUpdate=true;o.geometry.attributes.signals.needsUpdate=true}}
+ function flush(o){o.visible=o.count>0;if(o.count){o.instanceMatrix.needsUpdate=true;const {wreck}=o.geometry.attributes;if(wreck)wreck.needsUpdate=true;o.geometry.attributes.tint.needsUpdate=true;o.geometry.attributes.signals.needsUpdate=true}}
  return {kinds:meta.cars,draw}
 }
 
 // Horns, bells and wings, made from oscillators and noise.
 export function townSounds(car){
  let ctx,out,noise;
- const pan=(x,y)=>{const dx=x-car.x,dy=y-car.y,d=Math.hypot(dx,dy),side=(Math.sin(car.a)*dx-Math.cos(car.a)*dy)/Math.max(1,d),p=ctx.createStereoPanner();p.pan.value=side*.8;p.connect(out);return [p,1/(1+(d/9)**2)]};
+ const pan=(x,y)=>heardAt(ctx,out,car,x,y);
  function tone(target,freq,type,t,length,level,attack=.012,release=.06){const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(level,t+attack);g.gain.setValueAtTime(level,t+Math.max(attack,length-release));g.gain.exponentialRampToValueAtTime(1e-4,t+length+release);o.connect(g).connect(target);o.start(t);o.stop(t+length+release+.05)}
  function horn(x,y,pitch=1,long=false,own=false){
   if(!ctx)return;const [p,near]=own?[out,.55]:pan(x,y),f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.value=1250*pitch;f.Q.value=.7;f.connect(p);

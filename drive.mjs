@@ -1,18 +1,22 @@
 import {loadProving} from './proving.mjs?v=3';
-import {loadTown} from './town.mjs?v=14';
-import {traffic} from './traffic.mjs?v=7';
-import {life} from './life.mjs?v=3';
-import {GS_BOX} from './contact.mjs?v=1';
-import {loadFleet,townSounds} from './fleet.mjs?v=11';
+import {loadTown} from './town.mjs?v=15';
+import {traffic} from './traffic.mjs?v=10';
+import {life} from './life.mjs?v=4';
+import {GS_BOX} from './contact.mjs?v=2';
+import {loadFleet,townSounds} from './fleet.mjs?v=25';
 import {MAPS,chosen,remember} from './maps.mjs?v=6';
 import {board} from './board.mjs?v=3';
-import {lighting} from './lighting.mjs?v=10';
+import {lighting} from './lighting.mjs?v=16';
 import {createDriver} from './driver.mjs?v=19';
 import * as T from './three.mjs';
-import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=12';
-import {loadExterior,tag,PAINTS} from './exterior.mjs?v=9';
-import {multiplayer} from './multiplayer.mjs?v=8';
-import {lobby} from './lobby.mjs?v=1';
+import {GS,DT,M,Izz,RING,clamp} from './vehicle.mjs?v=15';
+import {loadExterior,tag,PAINTS} from './exterior.mjs?v=24';
+import {dentField} from './dents.mjs?v=12';
+import {debris} from './debris.mjs?v=3';
+import {crashSounds} from './crunch.mjs?v=2';
+import {airbag} from './airbag.mjs?v=2';
+import {multiplayer} from './multiplayer.mjs?v=12';
+import {lobby} from './lobby.mjs?v=2';
 import {touchControls} from './touch.mjs?v=2';
 import {get} from './files.mjs?v=1'
 const canvas=document.getElementById('scene'), car=new GS();
@@ -20,7 +24,7 @@ const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
 const world=new T.Scene(), cab=new T.Scene(), eye=new T.PerspectiveCamera(73,1,.028,10), cam=new T.PerspectiveCamera(73,1,.2,2700);
 const url=name=>'./assets/'+name;
 let place,desk,streets,town,noises,fleet,scene,fill,mp,panel,pads,lightRig,exterior,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
-const texloader=new T.TextureLoader(), cache={};
+const texloader=new T.TextureLoader(), cache={}, dents=dentField(T);
 function texture(name,color=true,wrap=true){
  if(!cache[name])cache[name]=texloader.loadAsync(url(name)).then(t=>{
  if(color)t.colorSpace=T.SRGBColorSpace;
@@ -275,7 +279,7 @@ function unlock(){
  audio=new AudioContext();
  master=audio.createGain();master.gain.value=0;
  const limit=audio.createDynamicsCompressor();limit.threshold.value=-10;limit.knee.value=7;limit.ratio.value=5;limit.attack.value=.005;limit.release.value=.15;
- master.connect(limit);limit.connect(audio.destination)
+ limit.connect(audio.destination);crunch.attach(audio,master,limit)
  engineFilter=audio.createBiquadFilter();engineFilter.type='lowpass';engineFilter.Q.value=.5;
  const cut=audio.createBiquadFilter();cut.type='highpass';cut.frequency.value=28;cut.Q.value=.55;
  engineFilter.connect(cut);cut.connect(master);
@@ -288,6 +292,7 @@ function playOnce(id,level,rate){
  gain.gain.value=level;source.connect(gain);gain.connect(master);source.start()
 }
 function thump(level){playOnce('impact',level*1.48,.69+Math.random()*.15)}
+const crunch=crashSounds(car);
 let lastHit=0,lastHand=false;
 function sound(){
  if(!audio)return;
@@ -429,6 +434,9 @@ function switchView(on=!chase.on){
 }
 // Traffic can be switched off (T on a keyboard). The chip shows what is on the road now, wish is this driver's own choice.
 // In a room it counts for everyone: the leader's browser runs the traffic, so the others ask it.
+// A wrecked car is swapped for a fresh one: R on a keyboard, this button everywhere.
+const repairChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Start again with a fresh car (R)',textContent:'Repair (R)',hidden:true});
+repairChip.style.position='static';repairChip.onclick=()=>{repairChip.blur();reset()}
 const trafficChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Traffic on or off (T)'});
 trafficChip.style.position='static';trafficChip.classList.toggle('idle',fineChips);
 trafficChip.onclick=()=>{trafficChip.blur();if(paused)pause(false);switchTraffic()}
@@ -476,7 +484,8 @@ function pastCars(a,b,up){
  }
  return free
 }
-function chaseCamera(dt,c){
+// The car's own body in the world: all of it from outside, or just the folded bonnet as seen from the driver's seat.
+function ownBody(dt,c,all){
  const paint=mp.me.paint;
  if(chase.paint!==paint&&!chase.loading){
   chase.loading=true;exteriorModel().then(make=>{
@@ -486,8 +495,11 @@ function chaseCamera(dt,c){
  }
  if(chase.model){
   const {car:shell}=chase.model;shell.visible=true;shell.position.copy(offset);shell.quaternion.copy(body)
-  chase.model.pose(c.steer,c.u,c.br>.05,dt,c.ground)
+  chase.model.show(all);chase.model.dent(c.shell);chase.model.pose(c.steer,c.u,c.br>.05,dt,c.ground)
  }
+}
+function chaseCamera(dt,c){
+ ownBody(dt,c,true)
  if(!chase.ready){chase.heading=c.a;chase.ready=true}
  chase.heading+=wrap(c.a-chase.heading)*(-Math.expm1(-dt*3.2))
  const turn=chase.heading+yaw,tilt=clamp(.2-pitch*.8,-.15,1.2),reach=6.4;
@@ -522,7 +534,7 @@ function draw(dt,k){
  body.setFromEuler(euler.set(c.roll,-c.pitch,c.a,'ZYX'));offset.set(c.x,c.y,c.h)
  if(chase.on)chaseCamera(dt,c)
  else{
-  if(chase.model)chase.model.car.visible=false
+  if(c.shell.crush>.05)ownBody(dt,c,false);else if(chase.model)chase.model.car.visible=false
   cam.position.copy(eye.position);cam.position.x-=.10;cam.position.applyQuaternion(body).add(offset);cam.quaternion.copy(body).multiply(eye.quaternion)
  }
  parts.wheel.quaternion.setFromAxisAngle(rim,c.steer*18.3)
@@ -530,7 +542,7 @@ function draw(dt,k){
  parts.tach.quaternion.setFromAxisAngle(needle,-4*PI/3*(c.rpm-810)/8000)
  parts.speed.quaternion.setFromAxisAngle(needle,-4*PI/3*c.speed*2.23694/160)
  if(gear!==c.gear){gear=c.gear;for(let i=0;i<6;i++)parts['indicator'+i].children[0].material.color.setHex(i===(gear<0?1:3)?0x63ff9c:0x151515)}
- shade(dt);lightRig.move(c)
+ dents.frame();shade(dt);lightRig.move(c);aftermath(dt)
  if(scene.update?.(cam.position,now/1000))lightRig.refresh()
  if(mp.update(dt,cam.position))lightRig.refresh()
  if(fleet?.draw(streets.cars,cam,now/1000))lightRig.refresh()
@@ -540,6 +552,25 @@ function draw(dt,k){
  }
  sky.position.copy(cam.position);lightRig.render(cam,!chase.on);
 }
+// What crashes left since the last frame, for every damaged car: bits, sparks, steam, sound and the airbags.
+let litter,bags=[],fired=0;const linear=(hex,c=new T.Color(hex))=>[c.r,c.g,c.b];
+function aftermath(dt){
+ const c=car,cs=Math.cos(c.a),sn=Math.sin(c.a),since=c.bag?c.time-c.bag:-1;let power=0,slide=0;
+ const bodies=[{x:c.x,y:c.y,h:c.h,a:c.a,vx:cs*c.u-sn*c.v,vy:sn*c.u+cs*c.v,shell:c.shell,paint:mp.me.paint,own:true,steam:c.leak*(c.life?clamp(c.heat*1.3,.45,1):.3)},...mp.crashed()];
+ for(const o of streets?.cars||[])if(o.shell?.crush||o.shell?.work||o.shell?.rub)bodies.push({x:o.x,y:o.y,h:o.z,a:o.a,vx:o.vx+o.v*Math.cos(o.a),vy:o.vy+o.v*Math.sin(o.a),shell:o.shell,tint:linear(o.kind.colors[o.colour%o.kind.colors.length])});
+ for(const b of bodies){
+  const {shell}=b,hit=shell.hit;if(!shell.crush&&!hit)continue
+  if(Math.hypot(b.x-c.x,b.y-c.y)<70){
+   b.paint=b.tint||linear(PAINTS[b.paint][1]);if(litter.shed(b,dents.panes(shell),Math.max(dt,1e-3)))crunch.glass(b.x,b.y,b.own)
+   if(hit){crunch.fold(hit.x,hit.y,shell.work,b.own);const near=b.own?1:1/(1+(Math.hypot(hit.x-c.x,hit.y-c.y)/9)**2);if(shell.rub*near>power){power=shell.rub*near;slide=hit.slide}}
+  }
+  shell.quiet()
+ }
+ crunch.hold(power/Math.max(dt,.008),slide,bodies[0].steam,paused||muted);if(c.bag&&c.bag!==fired)crunch.bag();fired=c.bag
+ for(const move of bags)move(since);if(since>=0&&since<3)sun.shadow.needsUpdate=true
+ lightRig.crack(dents.panes(c.shell)[0]);repairChip.hidden=c.shell.crush<.12
+ litter.run(dt,c.ground,canvas.width,canvas.height)
+}
 let prev=0,acc=0,rest=0,lastTick=0;
 // Traffic and street life for the time about to be simulated. In a room, the leader's traffic is everyone's.
 // If the leader's window sleeps, everyone runs their own until it is back.
@@ -547,8 +578,8 @@ let shared=0,heard=-Infinity;
 const following=()=>mp.active&&!mp.leads&&performance.now()-heard<2500;
 function bustle(dt){
  streets.follow(following());if(mp.active&&mp.leads&&(shared+=dt)>.14){shared=0;mp.traffic(streets.state())}
- streets.run(dt,car,mp?.present()||[]);town.settle(car);if(town.run(dt,car,GS_BOX,streets.cars))lightRig?.refresh()
- for(const e of streets.events.splice(0))if(e.type==='horn')noises.horn(e.x,e.y,e.pitch,e.long);else if(Math.hypot(e.x-car.x,e.y-car.y)<30)thump(Math.min(.8,e.force*.08))
+ streets.run(dt,car,mp?.present()||[],!paused);town.settle(car);if(town.run(dt,car,GS_BOX,streets.cars))lightRig?.refresh()
+ for(const e of streets.events.splice(0))if(e.type==='horn')noises.horn(e.x,e.y,e.pitch,e.long)
 }
 function advance(){
  const now=performance.now();
@@ -558,7 +589,7 @@ function advance(){
  if(paused){if(streets&&mp?.active)bustle(dt);return}
  const k=input();acc+=dt;
  let steps=0;if(streets)bustle(dt);const report=following()?mp.bump:null;
- while(acc>=DT){car.step(k);mp?.collide();streets?.collide(car,M,Izz,report);acc-=DT;if(++steps===6){traces();steps=0}}
+ while(acc>=DT){car.step(k);mp?.collide(DT,acc-DT);streets?.collide(car,report);acc-=DT;if(++steps===6){traces();steps=0}}
  if(steps)traces()
  if(car.h<-40)reset()   // knocked out of the world
 }
@@ -591,19 +622,20 @@ async function start(){
  lightRig=lighting(T,renderer,world,cab,eye,sky,sun,place.light);shade(1)
  const env=scene.capture?.()
  if(place.id==='town'){
-  const fine=!matchMedia('(pointer:coarse)').matches;fleet=await part(20,loadFleet({T,url,town:scene,world,fine}));
+  const fine=!matchMedia('(pointer:coarse)').matches;fleet=await part(20,loadFleet({T,url,town:scene,world,fine,dents}));
   noises=townSounds(car);town=life({T,town:scene,sounds:noises,M,Izz});
   streets=traffic({meta:scene.meta,ground:scene.ground,kinds:fleet.kinds,count:fine?34:22,hidden:(x,y)=>Math.hypot(x-cam.position.x,y-cam.position.y)>25&&!scene.visible(x,y,cam.position.z+.4)})
  }
+ litter=debris({T,world,envMap:env});bags=[[parts.wheel,[-.03,0,.01],[rim.x,0,rim.z],[.32,.32,.25]],[cab,[.44,-.37,.95],[-.86,0,.5],[.36,.28,.36]]].map(([parent,at,out,size])=>airbag(T,parent,{at,out,size,envMap:cab.environment}));
  cam.layers.enable(3)
- exteriorModel=()=>exterior??=loadExterior(T,url,renderer,sky,env)
- mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel,map:place.id,onTravel:id=>{const i=MAPS.findIndex(m=>m.id===id);if(i>=0&&MAPS[i]!==place)travel(i,false)},onTraffic:heardTraffic,onFlow:flow,onBump:data=>streets?.bump(data)})
+ exteriorModel=()=>exterior??=loadExterior(T,url,renderer,sky,env,dents)
+ mp=multiplayer({T,world,car,M,Izz,ring:RING,tag,paints:PAINTS,exterior:exteriorModel,map:place.id,onTravel:id=>{const i=MAPS.findIndex(m=>m.id===id);if(i>=0&&MAPS[i]!==place)travel(i,false)},onTraffic:heardTraffic,onFlow:flow,onBump:data=>streets?.bump(data)})
  panel=lobby(mp,PAINTS,{onOpen:()=>pause(true),onClose:()=>pause(false)})
  pads=touchControls((code,on)=>{advance();if(on){unlock();if(paused)pause(false)}keys[code]=on?1:0;if(on&&code==='KeyH')honk()})
  const corner=document.createElement('div'),mapChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Change map (B)',textContent:'Maps'});
  corner.className='mp';corner.style.cssText='position:fixed;top:14px;right:14px;z-index:5;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:calc(100vw - 160px)';mapChip.style.position='static';mapChip.classList.toggle('idle',fineChips);mapChip.onclick=()=>{mapChip.blur();pause(true);desk.menu(index)};
  if(streets){corner.append(trafficChip);flow(wish);mp.subscribe(()=>{if(!mp.code&&flowing!==wish)flow(wish)})}
- corner.append(mapChip,viewChip);document.body.append(corner);switchView(chase.on)
+ corner.prepend(repairChip);corner.append(mapChip,viewChip);document.body.append(corner);switchView(chase.on)
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  // The car's own body: ready before the first outside view, or fetched quietly behind the wheel.
  const shell=exteriorModel();if(chase.on){await part(12,shell);draw(.01,input());await shell}

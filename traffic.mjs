@@ -1,8 +1,9 @@
 // Town traffic. Every car follows a route of lanes and turns, keeps its distance to whatever is in the way,
-// waits for its turn at junctions, loses its patience, and can be hit: a knocked car slides off its line,
-// then finds its way back. Pure simulation, no drawing: fleet.mjs shows it and checks.mjs drives it.
-import {GS_BOX,overlap,impulse,shove,corners} from './contact.mjs?v=1';
-const TICK=1/60,SENSE=5,LOOK=26,GAP=1.7,HEADWAY=.85,PULL=1.9,BRAKE=2.6,GRIP=6.5,TAU=2*Math.PI;
+// waits for its turn at junctions, loses its patience, and can be hit: a knocked car slides off its line and crumples
+// (crash.mjs), then finds its way back, or stays put with its hazards on. Pure simulation, no drawing: fleet.mjs shows it and checks.mjs drives it.
+import {GS_BOX,overlap} from './contact.mjs?v=2';
+import {outline,Shell,scrape,clash} from './crash.mjs?v=3';
+const TICK=1/60,DT=1/360,WRECK=.2,SENSE=5,LOOK=26,GAP=1.7,HEADWAY=.85,PULL=1.9,BRAKE=2.6,GRIP=6.5,TAU=2*Math.PI;
 const MIX={pulcino:5,scatola:4,berlina:4,marea:5,falcata:2,calabrone:4,bottega:3,navetta:1,vigile:1,rondine:4};
 const wrap=a=>a-TAU*Math.round(a/TAU),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const random=seed=>()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
@@ -41,10 +42,10 @@ export function network(meta){
 // kinds: the models with their boxes and paints. hidden(x,y): may a car appear or vanish there unseen?
 export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
  const {lanes,tracks,nodes}=network(meta),pick=random(seed),chance=random(seed+1),cars=[],events=[],draw=(list,weight)=>{let r=pick()*list.reduce((s,k)=>s+weight(k),0);return list.find(k=>(r-=weight(k))<=0)||list[0]};
- const P={x:0,y:0},Q={x:0,y:0};let ticks=0,follower=false,crowd=[];
+ const P={x:0,y:0},Q={x:0,y:0};let made=0,ticks=0,follower=false,crowd=[];
  function make(kind,extra){
   const [nose,tail,side,height]=kind.box,m=(nose-tail)*side*2*height*105,front=Math.max(...kind.wheels.map(w=>w.x)),rear=Math.min(...kind.wheels.map(w=>w.x));
-  return {kind,box:{nose,tail:-tail,side},m,I:m*((nose-tail)**2+4*side*side)/12,front,rear,colour:Math.floor(pick()*kind.colors.length),x:0,y:0,z:0,a:0,pitch:0,roll:0,dive:0,ox:0,oy:0,oa:0,vx:0,vy:0,w:0,v:0,u:0,r:0,spin:0,steer:0,person:Math.floor(pick()*97),answer:0,brake:false,blink:0,flash:0,hold:0,lost:0,wait:0,patience:2+pick()*4,pitchOf:.85+pick()*.4,mood:.8+pick()*.4,...extra}
+  return {id:made++,kind,box:{nose,tail:-tail,side},m,I:m*((nose-tail)**2+4*side*side)/12,front,rear,colour:Math.floor(pick()*kind.colors.length),x:0,y:0,z:0,a:0,pitch:0,roll:0,dive:0,ox:0,oy:0,oa:0,vx:0,vy:0,w:0,v:0,u:0,r:0,spin:0,steer:0,person:Math.floor(pick()*97),answer:0,brake:false,blink:0,flash:0,hold:0,lost:0,wait:0,jolt:0,shell:null,dead:false,news:false,told:0,patience:2+pick()*4,pitchOf:.85+pick()*.4,mood:.8+pick()*.4,...extra}
  }
  // The point d metres ahead of (or behind) a car's own position on its route.
  function ahead(c,d,out){
@@ -71,7 +72,7 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
   for(let i=0;i<60;i++){
    const l=lanes[Math.floor(pick()*lanes.length)],s=5+pick()*Math.max(0,l.len-10);point(l,s,P);
    if(!clear(P.x,P.y,8.5)||unseen&&!hidden(P.x,P.y))continue
-   Object.assign(c,{path:[l],s,prev:null,ox:0,oy:0,oa:0,vx:0,vy:0,w:0,v:unseen?4:0,hold:0,lost:0,wait:0,z:0,turn:null});extend(c);place(c);settle(c);return true
+   Object.assign(c,{path:[l],s,prev:null,ox:0,oy:0,oa:0,vx:0,vy:0,w:0,v:unseen?4:0,hold:0,lost:0,wait:0,z:0,turn:null,shell:null,dead:false,idle:0});extend(c);place(c);settle(c);return true
   }
   return false
  }
@@ -114,41 +115,39 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
   for(let i=1;i<c.path.length&&left<30;i++){const t=c.path[i];want=Math.min(want,Math.sqrt(t.limit**2+3.4*Math.max(0,left)));left+=t.len}
   const wish=(gap,lead)=>((GAP+Math.max(0,c.v*HEADWAY+c.v*(c.v-lead)/(2*Math.sqrt(PULL*BRAKE))))/Math.max(.05,gap))**2;
   let push=1-(c.v/want)**4;push-=Math.max(c.gap<90?wish(c.gap,c.lead):0,c.stop<90?wish(c.stop+GAP*.8,0):0);
-  if(c.hold>0||c.lost>0)push=-4;
+  if(c.hold>0||c.lost>0||c.dead)push=-4;
   const acc=clamp(push*PULL,-7.5,PULL);c.v=Math.max(0,c.v+acc*dt);if(c.v<.12&&acc<0)c.v=0;
   c.brake=acc<-.7||c.v<.05;c.dive+=(clamp(-acc*.0075,-.014,.045)-c.dive)*Math.min(1,dt*7);
-  const next=c.path[0].lane?c.path[1]:c.path[0],soon=c.path[0].lane?c.path[0].len-c.s<17:true;c.blink=c.lost>0?3:soon&&next&&Math.abs(next.bend)>.45?(next.bend>0?1:2):0;
+  const next=c.path[0].lane?c.path[1]:c.path[0],soon=c.path[0].lane?c.path[0].len-c.s<17:true;c.blink=c.lost>0||c.dead?3:soon&&next&&Math.abs(next.bend)>.45?(next.bend>0?1:2):0;
   // Patience: held up by a driver, not by the queue.
   if(c.v<.3&&c.by?.player){c.wait+=dt;if(c.wait>c.patience){honk(c,chance()<.35);c.wait=0;c.patience=1.6+chance()*5}}
   else if(c.v>1)c.wait=0
  }
- function slide(c,dt){   // a knocked car: free motion against tyre friction, walls and other cars
-  const speed=Math.hypot(c.vx,c.vy),brake=Math.min(1,GRIP*dt/Math.max(1e-6,speed));c.vx-=c.vx*brake;c.vy-=c.vy*brake;c.w-=Math.sign(c.w)*Math.min(Math.abs(c.w),6*dt);
-  c.ox+=c.vx*dt;c.oy+=c.vy*dt;c.oa+=c.w*dt;c.x+=c.vx*dt;c.y+=c.vy*dt;c.a+=c.w*dt;
-  const out=(nx,ny,d)=>{c.ox+=nx*d;c.oy+=ny*d;c.x+=nx*d;c.y+=ny*d;const v=c.vx*nx+c.vy*ny;if(v<0){c.vx-=1.2*v*nx;c.vy-=1.2*v*ny}};
-  for(const w of ground.walls(c.x,c.y,3.2)){
-   if(w.top<c.z+.4||w.bottom>c.z+1.2)continue
-   const side=Math.sign((c.x-w.ax)*w.nx+(c.y-w.ay)*w.ny)||1,ex=w.bx-w.ax,ey=w.by-w.ay,l2=ex*ex+ey*ey;
-   for(const [px,py] of corners(c,c.box)){const d=((px-w.ax)*w.nx+(py-w.ay)*w.ny)*side,t=((px-w.ax)*ex+(py-w.ay)*ey)/l2;if(d<0&&d>-1.2&&t>0&&t<1){out(w.nx*side,w.ny*side,-d);c.w*=.6}}
-  }
+ const loose=c=>c.vx||c.vy||c.w,shellOf=c=>c.shell??=new Shell(c.kind.ring??=outline(c.box,c.m,c.I));
+ // A push on a car in the world frame. From here on it slides instead of driving its line.
+ function shunt(c,fx,fy,m,dt){
+  if(c.v){c.vx+=c.v*Math.cos(c.a);c.vy+=c.v*Math.sin(c.a);c.v=0}
+  c.vx+=fx/c.m*dt;c.vy+=fy/c.m*dt;c.w=clamp(c.w+m/c.I*dt,-9,9);c.jolt+=Math.hypot(fx,fy)/c.m*dt;c.news=true;
+  if(c.jolt>.25&&!c.parked)c.hold=Math.max(c.hold,1.2+chance()*2);if(c.shell?.crush>WRECK&&!c.parked)c.dead=true
+ }
+ // A knocked car: free motion against tyre friction, walls and other cars.
+ function slide(c,dt){
+  const speed=Math.hypot(c.vx,c.vy),brake=Math.min(1,GRIP*dt/Math.max(1e-6,speed)),dx=c.vx*dt,dy=c.vy*dt;c.vx-=c.vx*brake;c.vy-=c.vy*brake;c.w-=Math.sign(c.w)*Math.min(Math.abs(c.w),6*dt);c.jolt*=1-dt*4;
+  c.ox+=dx;c.oy+=dy;c.x+=dx;c.y+=dy;c.oa+=c.w*dt;c.a+=c.w*dt;
+  const shell=shellOf(c),b=motion(c),q=scrape(b,shell,ground.walls(c.x,c.y,3.4),dt),co=Math.cos(c.a),si=Math.sin(c.a);shell.calm(dt);
+  if(q.fx||q.fy)shunt(c,co*q.fx-si*q.fy,si*q.fx+co*q.fy,q.m,dt)
   for(const o of cars){
-   if(o===c||Math.abs(o.x-c.x)>6||Math.abs(o.y-c.y)>6)continue
-   const hit=overlap(motion(c),motion(o),c.box,o.box);if(!hit)continue
-   const k=impulse(motion(c),motion(o),hit,c.m,c.I,o.m,o.I);out(hit.n[0],hit.n[1],hit.depth*.5);knock(o,hit.n,-k.j,k.armB,o.m,o.I);knock(c,hit.n,k.j,k.arm,c.m,c.I);if(k.speed>1)events.push({type:'crash',x:c.x,y:c.y,force:k.speed})
+   if(o===c||Math.abs(o.x-c.x)>6||Math.abs(o.y-c.y)>6||Math.abs(o.z-c.z)>1.5||loose(o)&&o.id<c.id)continue   // two sliding cars meet once
+   const p=clash(motion(c),shell,motion(o),shellOf(o),dt);if(p&&!p.ghost){shunt(c,p.fx,p.fy,p.ma,dt);shunt(o,-p.fx,-p.fy,p.mb,dt)}
   }
  }
  // World motion of a car as a body in its own frame: driving along its nose plus sliding.
- function motion(c){const co=Math.cos(c.a),si=Math.sin(c.a);return {x:c.x,y:c.y,a:c.a,u:c.v+c.vx*co+c.vy*si,v:-c.vx*si+c.vy*co,r:c.w}}
- function knock(c,n,j,arm,m,I){
-  if(!j)return
-  if(c.v){c.vx+=c.v*Math.cos(c.a);c.vy+=c.v*Math.sin(c.a);c.v=0}   // off its line: all motion is sliding now
-  c.vx+=n[0]*j/m;c.vy+=n[1]*j/m;c.w=clamp(c.w+arm*j/I,-5,5);if(Math.abs(j)/m>.25)c.hold=Math.max(c.hold,1.2+chance()*2)
- }
+ function motion(c){const co=Math.cos(c.a),si=Math.sin(c.a);return {x:c.x,y:c.y,a:c.a,h:c.z,pitch:c.pitch,u:c.v+c.vx*co+c.vy*si,v:-c.vx*si+c.vy*co,r:c.w}}
  function tick(){
   const dt=TICK;ticks++;
   cars.forEach((c,i)=>{
    if(!c.parked&&!follower&&(ticks+i)%SENSE===0){sense(c);claim(c)}
-   const sliding=c.vx||c.vy||c.w;c.flash=Math.max(0,c.flash-dt);if(c.answer>0&&(c.answer-=dt)<=0)honk(c,chance()<.3);
+   const sliding=loose(c);c.flash=Math.max(0,c.flash-dt);if(c.answer>0&&(c.answer-=dt)<=0)honk(c,chance()<.3);
    if(!c.parked){
     c.gap??=99;c.stop??=99;
     if(!follower)think(c,dt)
@@ -159,7 +158,7 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
     if(!sliding){   // drift back onto the line while driving; a badly turned car shuffles back
      const off=Math.hypot(c.ox,c.oy);if(off||c.oa){
       if(!c.lost&&!follower&&(off>1.6||Math.abs(wrap(c.oa))>.6))c.lost=.01
-      const k=c.lost>14?dt*.6:c.lost?0:c.v*dt/3.2;c.ox-=c.ox*k;c.oy-=c.oy*k;c.oa=wrap(c.oa)*(1-k);if(off<.02&&Math.abs(c.oa)<.01)c.ox=c.oy=c.oa=0
+      const k=c.dead?0:c.lost>14?dt*.6:c.lost?0:c.v*dt/3.2;c.ox-=c.ox*k;c.oy-=c.oy*k;c.oa=wrap(c.oa)*(1-k);if(off<.02&&Math.abs(c.oa)<.01)c.ox=c.oy=c.oa=0
       if(c.lost){c.lost+=dt;if(off<.25&&Math.abs(c.oa)<.12)c.lost=0}
      }
      if(c.hold>0&&(c.hold-=dt)<=0&&!follower)honk(c,true)
@@ -167,14 +166,20 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
     const a=c.a;place(c);if(!sliding&&c.v>.3)c.steer+=(clamp(wrap(c.a-a)/(c.v*dt)*(c.front-c.rear),-.6,.6)-c.steer)*.18
     c.spin+=c.v*dt
    }
-   if(sliding)slide(c,dt)
+   if(sliding&&!c.close)for(let k=0;k<6;k++)slide(c,dt/6)
    if(sliding||c.v||!c.z)settle(c)
    c.u=motion(c).u;
    if(!c.parked&&!follower){   // someone stuck for good moves house when nobody is looking
     c.idle=c.v<.2&&!c.by?.player?(c.idle||0)+dt:0;
-    if((c.idle>45||c.lost>8)&&(ticks+i)%60===0&&hidden(c.x,c.y)&&crowd.every(o=>Math.hypot(o.x-c.x,o.y-c.y)>28)){release(c);if(enter(c,true))c.idle=0}
+    if((c.idle>(c.dead?20:45)||c.lost>8)&&(ticks+i)%60===0&&hidden(c.x,c.y)&&crowd.every(o=>Math.hypot(o.x-c.x,o.y-c.y)>28)){release(c);if(enter(c,true))c.idle=0}
    }
   })
+ }
+ // Up to two dented cars for the other browsers: fresh damage first, then everyone in turn for those who joined later.
+ let round=0;
+ function wrecks(){
+  const all=cars.filter(c=>c.shell?.crush),fresh=all.filter(c=>c.sent!==c.shell.version).slice(0,2),out=fresh.length?fresh:all.length?[all[round++%all.length]]:[];
+  return out.map(c=>{c.sent=c.shell.version;return [cars.indexOf(c),c.dead?1:0,...c.shell.pack()]})
  }
  // The player and the other drivers, as things to avoid.
  const person=(p,player)=>({x:p.x,y:p.y,a:p.a,u:p.u,v2:p.v,box:GS_BOX,player});
@@ -182,17 +187,23 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
  return {
   cars,moving,events,tracks,nodes,
   // Move everything on by dt. Knocks happen in between, at the car's own physics rate (collide).
-  run(dt,player,others=[]){
+  // live: the player's car is moving too, and collide() will look after the cars around it.
+  run(dt,player,others=[],live=true){
    crowd=[person(player,true),...others.map(o=>person(o,true))];if(!follower&&moving.length<wanted&&enter(roster[moving.length],true))join();clock+=Math.min(dt,1.2);while(clock>=TICK){clock-=TICK;tick()}
-   close=cars.filter(c=>Math.abs(c.x-player.x)<8&&Math.abs(c.y-player.y)<8)
+   for(const c of close)c.close=false;close=live?cars.filter(c=>Math.abs(c.x-player.x)<9&&Math.abs(c.y-player.y)<9):[];for(const c of close)c.close=true
   },
-  collide(car,M,Izz,report){
+  // One physics step of the player's car (with its shell and push) against the cars around it. report tells the leader's browser.
+  collide(car,report){
    for(const c of close){
+    if(c.ghost){if(!overlap(car,c,GS_BOX,c.box))c.ghost=false;continue}   // born inside each other: let them drive apart
     if(Math.abs((car.h||0)-c.z)>1.5)continue
-    const b=motion(c),hit=overlap(car,b,GS_BOX,c.box);if(!hit)continue
-    if(hit.depth>1)continue   // born inside each other: let them drive apart
-    const k=impulse(car,b,hit,M,Izz,c.m,c.I);shove(car,hit,k,M,Izz);
-    if(k.j){knock(c,hit.n,-k.j,k.armB,c.m,c.I);const p=Math.min(.01,hit.depth*.4);c.ox-=hit.n[0]*p;c.oy-=hit.n[1]*p;c.x-=hit.n[0]*p;c.y-=hit.n[1]*p;if(k.speed>.4)report?.([cars.indexOf(c),c.vx,c.vy,c.w])}
+    const q=clash(car,car.shell,motion(c),shellOf(c),DT);if(!q)continue
+    if(q.ghost){c.ghost=true;continue}
+    const co=Math.cos(car.a),si=Math.sin(car.a);car.push(co*q.fx+si*q.fy,co*q.fy-si*q.fx,q.ma,DT);shunt(c,-q.fx,-q.fy,q.mb,DT)
+   }
+   for(const c of close){
+    if(loose(c))slide(c,DT)
+    if(report&&c.news&&ticks-c.told>4){c.news=false;c.told=ticks;report([cars.indexOf(c),c.vx,c.vy,c.w,...shellOf(c).pack()])}
    }
   },
   horn(x,y){for(const c of moving)if(Math.hypot(c.x-x,c.y-y)<26&&chance()<.55)c.answer=.35+chance()*.9},
@@ -200,13 +211,15 @@ export function traffic({meta,ground,kinds,count=34,seed=11,hidden=()=>true}){
   flow(on){wanted=on?roster.length:0;if(!on)trim(0)},
   // Multiplayer: one driver's browser runs the traffic; the others follow it.
   follow(on){if(on!==follower){follower=on;for(const n of nodes)n.users.length=0;for(const c of moving)c.turn=null}},
-  state(){const r=v=>Math.round(v*100)/100;return [moving.map(c=>[c.path[0].id,r(c.s),c.path[1]?.id??-1,c.path[2]?.id??-1,r(c.v),r(c.ox),r(c.oy),r(c.oa),(c.brake?1:0)+c.blink*2+(c.flash>.3?8:0)]),cars.flatMap((c,i)=>c.parked&&(c.ox||c.oy||c.oa)?[[i,r(c.x),r(c.y),r(c.a)]]:[])]},
-  apply([rows,shoved]){
+  state(){const r=v=>Math.round(v*100)/100;return [moving.map(c=>[c.path[0].id,r(c.s),c.path[1]?.id??-1,c.path[2]?.id??-1,r(c.v),r(c.ox),r(c.oy),r(c.oa),(c.brake?1:0)+c.blink*2+(c.flash>.3?8:0)+(c.shell?.crush?16:0)]),cars.flatMap((c,i)=>c.parked&&(c.ox||c.oy||c.oa)?[[i,r(c.x),r(c.y),r(c.a)]]:[]),wrecks()]},
+  apply([rows,shoved,bent=[]]){
    const n=Math.min(rows.length,roster.length);trim(n);while(moving.length<n)join();
    rows.forEach((q,i)=>{const c=moving[i];if(!c||!Array.isArray(q)||!q.every(Number.isFinite)||!tracks[q[0]])return;const {x,y,a}=c;c.path=[q[0],q[2],q[3]].filter(t=>tracks[t]).map(t=>tracks[t]);c.s=q[1];if(c.prev&&c.prev.next.indexOf(c.path[0])<0)c.prev=null
     c.v=q[4];c.ox=q[5];c.oy=q[6];c.oa=q[7];c.brake=!!(q[8]&1);c.blink=q[8]>>1&3;if(q[8]&8&&c.flash<.1)honk(c,false);place(c);const dx=x-c.x,dy=y-c.y,d=Math.hypot(dx,dy);if(d<6){c.ox+=dx*.8;c.oy+=dy*.8;c.oa+=wrap(a-c.a)*.8;place(c)}else{c.z=0;settle(c)}});
+   moving.forEach((c,i)=>{if(rows[i]&&!(rows[i][8]&16)&&c.shell?.crush&&ticks-c.told>90){c.shell=null;c.dead=false}});
+   for(const [i,dead,...pack] of bent){const c=cars[i];if(c&&shellOf(c).unpack(pack))c.dead=dead===1}
    for(const [i,x,y,a] of shoved){const c=cars[i];if(!c?.parked||!Number.isFinite(x+y+a))continue;c.ox+=x-c.x;c.oy+=y-c.y;c.oa+=a-c.a;c.x=x;c.y=y;c.a=a;settle(c)}
   },
-  bump([i,vx,vy,w]){const c=cars[i];if(c&&[vx,vy,w].every(Number.isFinite)){c.v=0;c.vx=clamp(vx,-15,15);c.vy=clamp(vy,-15,15);c.w=clamp(w,-5,5);c.hold=2}}
+  bump([i,vx,vy,w,...pack]){const c=cars[i];if(c&&[vx,vy,w].every(Number.isFinite)){if(shellOf(c).unpack(pack)&&c.shell.crush>WRECK&&!c.parked)c.dead=true;c.v=0;c.vx=clamp(vx,-15,15);c.vy=clamp(vy,-15,15);c.w=clamp(w,-9,9);c.hold=2}}
  }
 }
