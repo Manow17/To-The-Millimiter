@@ -27,9 +27,22 @@ export class GS {
  Object.assign(this,{x,y,a,h,u:0,v:0,r:0,vz:0,pitch:0,q:0,roll:0,p:0,
    steer:0,steerRate:0,th:0,br:0,hand:0,gear:1,rpm:760,shift:0,swap:0,ax:0,ay:0,load:0,slip:0,abs:false,
    hx:0,hy:0,hz:0,dx:0,dy:0,dz:0,nod:0,dnod:0,tilt:0,dtilt:0,time:0,impact:0,distance:0,shock:0,
-   jolt:0,bag:0,leak:0,heat:0,life:1,seen:-1,
    wheels:[1,-1,1,-1].map((s,i)=>({x:i<2?ax:-bx,y:s*(i<2?.7675:.7575),rpm:0,w:0,fx:0,fy:0,fz:0,abs:1,slip:0,lat:0,skid:0,road:h,gu:0,gv:0,front:i<2,toe:0,rub:0,flat:0}))});
- this.shell.reset()
+ this.mend()
+ }
+ mend(){
+  Object.assign(this,{jolt:0,bag:0,leak:0,heat:0,life:1,seen:-1});for(const z of this.wheels)z.toe=z.rub=z.flat=0;
+  this.shell.reset()
+ }
+ // As good as new, right where it stands. Straightened bodywork needs its room back, so the car moves over to the nearest
+ // spot where it touches nothing. taken(spot): does something other than a wall stand there?
+ repair(taken=()=>false){
+  this.mend();const {x,y,a,h,pitch}=this,spot={x,y,a,h,pitch,u:0,v:0,r:0},whole=new Shell(RING),walls=this.ground.walls(x+Math.cos(a)*MID,y+Math.sin(a)*MID,HALF_L+2.2);
+  const free=()=>{const q=scrape(spot,whole,walls,DT);if(!q.fx&&!q.fy)return !taken(spot);whole.reset();return false};
+  for(let k=0;k<=24;k++)for(let i=0;i<(k?24:1);i++){
+   const way=a+i*Math.PI/12;spot.x=x+Math.cos(way)*k*.05;spot.y=y+Math.sin(way)*k*.05;
+   if(free()){this.x=spot.x;this.y=spot.y;return}
+  }
  }
  get speed(){return Math.hypot(this.u,this.v)}
  change(g){if(this.gear==g)return;this.gear=g;this.shift=.315;this.shock+=.095}
