@@ -14,7 +14,7 @@ const saved=(k,d)=>{try{return localStorage.getItem('gsDrive.'+k)??d}catch{retur
 const store=(k,v)=>{try{localStorage.setItem('gsDrive.'+k,v)}catch{}}
 
 // map: where this browser drives. A room shares one map: the first driver's, or wherever anyone takes everybody (onTravel).
-export function multiplayer({T,world,car,M,Izz,exterior,tag,paints,map,onTravel,onTraffic,onBump}){
+export function multiplayer({T,world,car,M,Izz,exterior,tag,paints,map,onTravel,onTraffic,onFlow,onBump}){
  const rivals=new Map(),listeners=new Set()
  const me={map,name:saved('name','Driver '+Math.floor(100+Math.random()*900)),paint:Number(saved('paint',0))%paints.length}
  let room=null,code=null,state='offline',error='',timer=0,actions={},build=null
@@ -38,6 +38,8 @@ export function multiplayer({T,world,car,M,Izz,exterior,tag,paints,map,onTravel,
    actions.travel=room.makeAction('travel');actions.travel.onMessage(id=>onTravel(String(id)))
    // The town's traffic runs in the first driver's browser; the others get its state and report their knocks.
    actions.traffic=room.makeAction('traffic');actions.traffic.onMessage((data,meta)=>{if(leader()===meta.userId&&Array.isArray(data))onTraffic?.(data)})
+   // Switching it on or off is a request to that driver, so there is only ever one answer.
+   actions.flow=room.makeAction('flow');actions.flow.onMessage(([on])=>{if(!leader())onFlow?.(on===1)})
    actions.bump=room.makeAction('bump');actions.bump.onMessage(data=>{if(!leader()&&Array.isArray(data)&&data.every(Number.isFinite))onBump?.(data)})
    actions.pose.onMessage((data,meta)=>receive(meta.userId,data))
    actions.profile.onMessage((data,meta)=>introduce(meta.userId,data))
@@ -157,7 +159,7 @@ export function multiplayer({T,world,car,M,Izz,exterior,tag,paints,map,onTravel,
  }
  return {
   travel:id=>send('travel',id),
-  traffic:data=>send('traffic',data),bump:data=>send('bump',data),get leads(){return !leader()},
+  traffic:data=>send('traffic',data),flow:on=>send('flow',[on?1:0]),bump:data=>send('bump',data),get leads(){return !leader()},
   join,leave,update,collide,spawn,profile,
   present:()=>[...rivals.values()].map(present).filter(Boolean),
   host:()=>join(newCode()),
