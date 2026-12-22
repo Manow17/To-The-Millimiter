@@ -1,3 +1,5 @@
+import {CRACKS} from './dents.mjs?v=12'
+
 // The same low afternoon light reaches the runway and the cabin.
 // The exterior stays in world space while the interior rotates under the sun.
 // mood: where the sun stands, its colour and strength, and the glow it leaves in the sky.
@@ -76,10 +78,11 @@ export function lighting(T,renderer,world,cab,eye,sky,sun,mood){
  // using the same cabin probe as the walnut and chrome.
  const glass=new T.ShaderMaterial({
   depthWrite:false,transparent:true,side:T.DoubleSide,
-  uniforms:{interior:{value:probe.texture},sunLocal:{value:sun.position}},
+  uniforms:{interior:{value:probe.texture},sunLocal:{value:sun.position},hurt:{value:0},hairline:{value:1.9}},
   vertexShader:`varying vec3 point;
    void main(){point=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec3 point;uniform samplerCube interior;uniform vec3 sunLocal;
+  fragmentShader:`varying vec3 point;uniform samplerCube interior;uniform vec3 sunLocal;uniform float hurt;
+   ${CRACKS}
    void main(){
     vec3 sight=normalize(point-cameraPosition);
     vec3 n=normalize(vec3(.485,.174*point.y,.875));
@@ -93,6 +96,8 @@ export function lighting(T,renderer,world,cab,eye,sky,sun,mood){
     float glint=max(0.,dot(sight,normalize(sunLocal-vec3(-.19,.06,.82))));
     coated+=vec3(.61,.46,.32)*pow(glint,13.);
     gl_FragColor=vec4(coated,opacity+.14*edge);
+    float broken=cracks(point,max(hurt,.001))*step(.01,hurt);
+    gl_FragColor=mix(gl_FragColor,vec4(mix(vec3(.5,.56,.56),vec3(.9,.86,.78),glint),.8),broken);gl_FragColor.a+=.05*hurt;
     #include <colorspace_fragment>
    }`
  })
@@ -232,5 +237,5 @@ export function lighting(T,renderer,world,cab,eye,sky,sun,mood){
  }
  // Sunlight and skylight in the cabin, each from 0 (deep shade) to 1 (open road).
  function cabin(direct,ambient,inside){sun.intensity=4.17*direct;inside.intensity=1.38*ambient}
- return {move,render,cabin,refresh(){runway.shadow.needsUpdate=true;dirty=true}}
+ return {move,render,cabin,crack(v){glass.uniforms.hurt.value=v},refresh(){runway.shadow.needsUpdate=true;dirty=true}}
 }

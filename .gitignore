@@ -7,6 +7,7 @@
 /GS-Drive/*
 !/GS-Drive/dist/
 !/GS-Drive/checks.mjs
+!/GS-Drive/crash_checks.mjs
 !/GS-Drive/driver_checks.mjs
 !/GS-Drive/driver_mesh_checks.py
 !/GS-Drive/export_car.py

@@ -11,6 +11,16 @@ Press B, or click Maps in the top-right corner, to open the departures board. Pi
 - **Borgo Vespro**: narrow cobbled streets, a piazza with a church and fountain, a market and a terrace over the valley. 34 drivers in ten kinds of local car queue, indicate, give way and honk when you hold them up, past about 100 parked ones. Café tables, pots, cones and scooters go flying if you hit them, and the pigeons get out of your way.
 - **Proving Ground**: clear the gap from the kicker to the landing ramp, crawl the wave field, or drop into the 8 m pit (R gets you out).
 
+## Crashes
+
+Every car is a ring of crush zones that spring back from a nudge, then fold for good. The zones follow the average of NHTSA barrier tests of 425 cars, so a 56 km/h barrier hit folds the nose by about half a metre, peaks at 56 g and bounces the car off at a sixth of its speed. At 5 km/h nothing stays bent.
+
+- The dent sits where the hit was and is as deep as the energy says: a pole goes in further than a wall, and a small car loses against a big one. Your car, the traffic and your friends' cars all bend, and everyone in the room sees the same dents.
+- Bonnets fold, glass cracks and bursts, lamps go dark, sparks fly, shards stay on the road and the airbags fire at about the speed they really would.
+- Damage counts: a bent wheel pulls to one side and rubs, a tyre can go flat, and a broken radiator steams until the engine gives up. Traffic that is hit hard stays put with its hazards on.
+
+The car cannot roll onto its roof. The mechanics are in `GS-Drive/dist/crash.mjs`, the bending of the bodywork in `GS-Drive/dist/dents.mjs`.
+
 ## Controls
 
 | Action | Input |
@@ -23,7 +33,7 @@ Press B, or click Maps in the top-right corner, to open the departures board. Pi
 | Look over your shoulder | Shift + Q or E |
 | Look down | C |
 | Adjust field of view | + and − |
-| Reset | R |
+| Repair and reset | R, or the Repair chip once the car is bent |
 | Pause or resume | P |
 | Mute or unmute | M |
 | Fullscreen | F |
@@ -57,7 +67,7 @@ Borgo Vespro is modelled entirely by the scripts in `GS-Drive/town`. In that fol
 
 ## Checks and deployment
 
-Run `node GS-Drive/checks.mjs` for vehicle behavior on both maps and the town's traffic, and `node GS-Drive/driver_checks.mjs 240` for the driver's movement and belt attachments.
+Run `node GS-Drive/checks.mjs` for vehicle behavior on both maps and the town's traffic, `node GS-Drive/crash_checks.mjs` for barrier, pole, car-to-car and 600 random crashes, and `node GS-Drive/driver_checks.mjs 240` for the driver's movement and belt attachments.
 
 GitHub Pages serves the root of the `gh-pages` branch. After committing changes on `main`, publish the game with `git subtree push --prefix=GS-Drive/dist origin gh-pages`.
 

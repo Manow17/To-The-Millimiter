@@ -1,6 +1,6 @@
 // What makes the town feel lived in: chairs, cones, pots and scooters that tumble when hit, pigeons that take off,
 // and the church bells. Objects sleep in the town's instanced props until something touches them.
-import {shove} from './contact.mjs?v=1';
+import {shove} from './contact.mjs?v=2';
 const LOOSE={cafe_table:14,chair:5,parasol:16,menu_board:7,pot_flowers:12,pot_olive:45,pot_lemon:35,box_hedge:50,bin:18,cone:2,barrier:9,crates:14,barrel:30,scooter:95,bicycle:14,gas_bottles:26,sacks:30,cable_reel:40,flower_cart:60,ladder:9};
 const STEP=1/60,G=9.81,AWAKE=28,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 

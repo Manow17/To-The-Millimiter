@@ -28,7 +28,7 @@ console.log('Motion and steering checks passed')
 const asset=f=>readFileSync(new URL('./dist/assets/'+f,import.meta.url)),map=unpack(JSON.parse(asset('map.json')),gunzipSync(asset('map.bin')).buffer)
 const place=(x,y,a)=>{g=new GS(map.ground);Object.assign(g,{x,y,a})}
 g=new GS(map.ground);go(2);assert(Math.abs(g.h)<.05&&g.speed===0);console.log('spawn rest height',g.h)
-place(100,3,0);go(14,{gas:1});const edge=map.meta.bounds[2]-.42-2.28;console.log('barrier',g.x,edge);assert(g.x<edge+.05&&g.x>edge-1)
+place(100,3,0);go(14,{gas:1});const edge=map.meta.bounds[2]-.42-2.28;const folded=g.shell.worst((x,y)=>x>2.1&&Math.abs(y)<.4);console.log('barrier',g.x,edge,'nose folded',folded);assert(g.x<edge+folded+.1&&g.x>edge-1&&folded>.4)
 g=new GS(map.ground);let top=0,air=0;go(9,{gas:1},()=>{top=Math.max(top,g.h);if(g.wheels.every(w=>w.fz===0)){air+=DT;assert(g.wheels.every(w=>w.skid===0))}});console.log('kicker peak',top,'airtime',air,'now at',g.x);assert(top>8&&air>1&&g.x<-20)
 place(-20,-17,Math.PI);go(5,{gas:.5});console.log('pit floor',g.h);assert(g.h<-7.5&&g.h>-8.3)
 place(-10,40,Math.PI);let pitch=0;go(14,{gas:.45},()=>pitch=Math.max(pitch,Math.abs(g.pitch)));console.log('wave field pitch',pitch,'at',g.x);assert(g.x<-40&&pitch<.5)
@@ -57,8 +57,8 @@ const driver=(x,y)=>({x,y,a:0,u:0,v:0,r:0,h:town.height(x,y,1e9,{}),impact:0,sho
 for(let i=0;i<60*90;i++){streets.run(1/60,away);for(const c of streets.moving)sum+=c.v;if(i%30===0)for(const a of streets.moving)for(const b of streets.cars)if(a!==b&&Math.hypot(a.x-b.x,a.y-b.y)<6&&overlap(a,b,a.box,b.box)?.depth>.05)bumps++}
 console.log('traffic mean speed',sum/5400/34,'touching',bumps);assert.equal(kinds.length,10);assert(sum/5400/34>2.5&&bumps===0)
 // A parked car hit at 50 km/h moves, and so does its driver's day.
-const c=streets.cars[3],p=Object.assign(driver(c.x-Math.cos(c.a)*8,c.y-Math.sin(c.a)*8),{a:c.a,h:c.z,u:14});for(let i=0;i<720;i++){if(i%6===0)streets.run(1/60,p);streets.collide(p,1700,3000);p.x+=Math.cos(p.a)*p.u/360;p.y+=Math.sin(p.a)*p.u/360}
-console.log('parked car shoved',Math.hypot(c.ox,c.oy),'striker keeps',p.u);assert(Math.hypot(c.ox,c.oy)>.8&&p.u<7&&p.impact>.3)
+const c=streets.cars[3],p=new GS(town);Object.assign(p,{x:c.x-Math.cos(c.a)*8,y:c.y-Math.sin(c.a)*8,a:c.a,h:c.z,u:14});for(let i=0;i<720;i++){if(i%6===0)streets.run(1/60,p);streets.collide(p);p.x+=Math.cos(p.a)*p.u/360;p.y+=Math.sin(p.a)*p.u/360}
+console.log('parked car shoved',Math.hypot(c.ox,c.oy),'striker keeps',p.u);assert(Math.hypot(c.ox,c.oy)>.8&&p.u<9&&p.shell.crush>.1&&c.shell.crush>.1)
 // A guest that only receives the leader's state sees the same traffic.
 const guest=traffic({meta,ground:town,kinds,count:34});guest.follow(true);let gap=0
 for(let i=0;i<1200;i++){streets.run(1/60,away);guest.run(1/60,away);if(i%9===0)guest.apply(JSON.parse(JSON.stringify(streets.state())));if(i>60)guest.moving.forEach((q,k)=>gap=Math.max(gap,Math.hypot(q.x-streets.moving[k].x,q.y-streets.moving[k].y)))}
