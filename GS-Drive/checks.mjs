@@ -1,5 +1,6 @@
 import {GS,DT} from './dist/vehicle.mjs'
 import {unpack} from './dist/terrain.mjs'
+import {ride,TRAVEL} from './dist/exterior.mjs'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {gunzipSync} from 'node:zlib'
@@ -31,4 +32,35 @@ place(100,3,0);go(14,{gas:1});const edge=map.meta.bounds[2]-.42-2.28;console.log
 g=new GS(map.ground);let top=0,air=0;go(9,{gas:1},()=>{top=Math.max(top,g.h);if(g.wheels.every(w=>w.fz===0)){air+=DT;assert(g.wheels.every(w=>w.skid===0))}});console.log('kicker peak',top,'airtime',air,'now at',g.x);assert(top>8&&air>1&&g.x<-20)
 place(-20,-17,Math.PI);go(5,{gas:.5});console.log('pit floor',g.h);assert(g.h<-7.5&&g.h>-8.3)
 place(-10,40,Math.PI);let pitch=0;go(14,{gas:.45},()=>pitch=Math.max(pitch,Math.abs(g.pitch)));console.log('wave field pitch',pitch,'at',g.x);assert(g.x<-40&&pitch<.5)
+// Drawn tyres never sink into the road: past the wheel travel the drawn body rides up over them.
+const sink=()=>{const gaps=g.wheels.map(w=>{const c=Math.cos(g.a),s=Math.sin(g.a),rest=g.h+g.pitch*w.x+g.roll*w.y
+ const h=map.ground.height(g.x+c*w.x-s*w.y,g.y+s*w.x+c*w.y,rest+.3,{});return h<-999?-1:h-rest})
+ const [a,b,c]=ride(gaps.map(v=>Math.max(0,v-TRAVEL.bump)));return Math.max(...g.wheels.map((w,i)=>gaps[i]-a-b*w.x-c*w.y-TRAVEL.bump))}
+let deepest=0;g=new GS(map.ground);go(9,{gas:1},()=>deepest=Math.max(deepest,sink()))
+place(-10,40,Math.PI);go(14,{gas:.45},()=>deepest=Math.max(deepest,sink()));console.log('tyre below road',deepest);assert(deepest<.002)
 console.log('Map checks passed')
+
+// Borgo Vespro: the street, its walls and its traffic.
+const {townGround}=await import('./dist/town.mjs'),{traffic,network}=await import('./dist/traffic.mjs'),{overlap}=await import('./dist/contact.mjs'),{MAPS}=await import('./dist/maps.mjs')
+const meta=JSON.parse(asset('town.json')),town=townGround(meta,gunzipSync(asset('town.bin')).buffer),kinds=JSON.parse(asset('traffic.json')).cars
+for(const m of MAPS){asset(m.postcard);asset(m.sky);assert(m.name.length<=15&&m.note.length<=16)}
+g=new GS(town);go(2);assert(g.speed===0&&Math.abs(g.h-town.height(g.x,g.y,9,{}))<.06);console.log('town spawn rest height',g.h)
+g=new GS(town);go(6,{gas:.6,steer:.5});assert(g.speed<9);const [bx0,by0,bx1,by1]=meta.bounds;assert(g.x>bx0&&g.x<bx1&&g.y>by0&&g.y<by1);console.log('house front stops the car at',g.x,g.y)
+// Every lane and turn leaves room for the widest traffic between walls and posts.
+let tight=9;for(const t of network(meta).tracks)for(const [x,y] of t.pts){assert(town.height(x,y,1e9,{})>-900);const z=town.height(x,y,1e9,{})
+ for(const w of town.walls(x,y,2)){if(w.top-z<.4||w.bottom-z>2)continue;const dx=w.bx-w.ax,dy=w.by-w.ay,k=Math.max(0,Math.min(1,((x-w.ax)*dx+(y-w.ay)*dy)/(dx*dx+dy*dy)));tight=Math.min(tight,Math.hypot(w.ax+dx*k-x,w.ay+dy*k-y))}}
+console.log('narrowest lane, centre to wall',tight);assert(tight>1)
+// The street runs on right up to and just under every house front: no hole to look through.
+let holes=0;for(const [ax,ay,bx,by] of meta.fronts){const l=Math.hypot(bx-ax,by-ay);if(l<.3)continue;for(let k=.1;k<1;k+=.2)for(const off of [-.7,0,.7])if(town.height(ax+(bx-ax)*k-(by-ay)/l*off,ay+(by-ay)*k+(bx-ax)/l*off,1e9,{})<-900)holes++}
+console.log('holes along the house fronts',holes);assert(holes===0)
+const driver=(x,y)=>({x,y,a:0,u:0,v:0,r:0,h:town.height(x,y,1e9,{}),impact:0,shock:0,dx:0,dy:0}),streets=traffic({meta,ground:town,kinds,count:34}),away=driver(0,16);let sum=0,bumps=0
+for(let i=0;i<60*90;i++){streets.run(1/60,away);for(const c of streets.moving)sum+=c.v;if(i%30===0)for(const a of streets.moving)for(const b of streets.cars)if(a!==b&&Math.hypot(a.x-b.x,a.y-b.y)<6&&overlap(a,b,a.box,b.box)?.depth>.05)bumps++}
+console.log('traffic mean speed',sum/5400/34,'touching',bumps);assert.equal(kinds.length,10);assert(sum/5400/34>2.5&&bumps===0)
+// A parked car hit at 50 km/h moves, and so does its driver's day.
+const c=streets.cars[3],p=Object.assign(driver(c.x-Math.cos(c.a)*8,c.y-Math.sin(c.a)*8),{a:c.a,h:c.z,u:14});for(let i=0;i<720;i++){if(i%6===0)streets.run(1/60,p);streets.collide(p,1700,3000);p.x+=Math.cos(p.a)*p.u/360;p.y+=Math.sin(p.a)*p.u/360}
+console.log('parked car shoved',Math.hypot(c.ox,c.oy),'striker keeps',p.u);assert(Math.hypot(c.ox,c.oy)>.8&&p.u<7&&p.impact>.3)
+// A guest that only receives the leader's state sees the same traffic.
+const guest=traffic({meta,ground:town,kinds,count:34});guest.follow(true);let gap=0
+for(let i=0;i<1200;i++){streets.run(1/60,away);guest.run(1/60,away);if(i%9===0)guest.apply(JSON.parse(JSON.stringify(streets.state())));if(i>60)guest.moving.forEach((q,k)=>gap=Math.max(gap,Math.hypot(q.x-streets.moving[k].x,q.y-streets.moving[k].y)))}
+console.log('leader and guest differ by',gap);assert(gap<.4)
+console.log('Town checks passed')

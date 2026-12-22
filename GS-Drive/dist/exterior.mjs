@@ -1,5 +1,6 @@
 // The Blender S140 exterior (export_car.py) for other drivers. Geometry loads once and is
 // shared; each car gets its own paint and brake lamps. Vehicle frame: X forward, Y left, Z up.
+import {get} from './files.mjs?v=1'
 export const PAINTS=[['Warm silver pearl',0xb4aea8],['Onyx',0x17181b],['Royal blue',0x223a6e],['Burgundy',0x5c1822],['Diamond white',0xeae8e2],['Jade',0x2f5c50],['Sunset',0xc4572c]]
 const PAINT='01   Warm silver pearl',TAIL='Garnet tail lens'
 const AXLES=[[1.29,.7675],[1.29,-.7675],[-1.49,.7575],[-1.49,-.7575]]
@@ -7,6 +8,16 @@ const AXLES=[[1.29,.7675],[1.29,-.7675],[-1.49,.7575],[-1.49,-.7575]]
 // A dark liner arcs over each tyre (radius .34), flaring from just clear of it inside to beyond the
 // arch opening (up to .40) at the body skin, so it tucks behind the arch lip. A wall closes the inner side;
 // the front ones leave room for the steered tyre.
+// Suspension for the model: each wheel rides up (into the arch) or hangs down to meet the road, and
+// whatever still reaches below the road is pressed flat into a contact patch instead of sinking through.
+export const TRAVEL={bump:.045,droop:.07,settle:14}
+// Past that travel the body rides up instead: heave, pitch and roll that just clear each wheel's excess.
+// excess: [front left, front right, rear left, rear right] in metres; returns [heave, slope along x, slope along y].
+export function ride([fl,fr,rl,rr]){
+ const [[xf,yf],,[xr,yr]]=AXLES,roll=((fl-fr)/(2*yf)+(rl-rr)/(2*yr))/2
+ const front=Math.max(fl-roll*yf,fr+roll*yf),rear=Math.max(rl-roll*yr,rr+roll*yr),pitch=(front-rear)/(xf-xr)
+ return [front-pitch*xf,pitch,roll]
+}
 // The body shell is open underneath: a dark floor just above the rocker bottom stops views through it.
 const FLOOR={from:-2.1,to:1.95,half:.76,z:.21}
 const WELL={radius:.365,flare:.43,edge:.405,outer:.865,low:.835,under:35,sill:.2,inner:{front:.49,rear:.61},from:-3,to:183}
@@ -33,7 +44,7 @@ function liner(T,inner,hub){
 }
 
 async function unpack(url){
- const [meta,res]=await Promise.all([fetch(url('car.json')).then(r=>r.json()),fetch(url('car.bin')).then(r=>r.arrayBuffer())])
+ const [meta,res]=await Promise.all([get(url('car.json')).then(r=>r.json()),get(url('car.bin')).then(r=>r.arrayBuffer())])
  let bin=res;if(new Uint8Array(bin)[0]==31)bin=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  return {meta,bin}
 }
@@ -44,6 +55,15 @@ function geometry(T,bin,n,ni,off){
  g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('normal',new T.BufferAttribute(nor,3))
  g.setIndex(new T.BufferAttribute(n>65535?new Uint32Array(bin.slice(at,at+ni*4)):new Uint16Array(bin,at,ni),1))
  g.computeBoundingSphere();return g
+}
+// Flatten anything below the contact plane (wheel-local, per wheel) onto it: the tyre's footprint.
+function contact(T,material,plane){
+ const m=material.clone()
+ m.onBeforeCompile=sh=>{
+  sh.uniforms.contact=plane
+  sh.vertexShader='uniform vec4 contact;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n{float d=dot(contact.xyz,transformed)-contact.w;if(d<0.)transformed-=contact.xyz*d;}')
+ }
+ m.customProgramCacheKey=()=>'contact';return m
 }
 // Under the rocker panels the paint's arch lip sits 2-3 mm proud of the rocker edge and glints like a
 // gap. Drop those paint triangles; the rocker covers the spot.
@@ -66,8 +86,9 @@ function probe(T,renderer,sky){
  pmrem.dispose();target.dispose();return env
 }
 
-export async function loadExterior(T,url,renderer,sky){
- const {meta,bin}=await unpack(url),envMap=probe(T,renderer,sky)
+// env: a ready-made reflection map; without it the car mirrors the open sky.
+export async function loadExterior(T,url,renderer,sky,env){
+ const {meta,bin}=await unpack(url),envMap=env||probe(T,renderer,sky)
  const shared={},parts={body:[],wheel:[]}
  for(const [name,d] of Object.entries(meta.materials)){
   const color=new T.Color().setRGB(...d.color,T.LinearSRGBColorSpace)
@@ -90,17 +111,43 @@ export async function loadExterior(T,url,renderer,sky){
   for(const [x,y] of AXLES){const well=new T.Mesh(x>0?wells.front:wells.rear,wells.material);well.position.set(x,0,meta.hub[2]);well.scale.y=Math.sign(y);well.receiveShadow=true;car.add(well)}
   car.add(new T.Mesh(wells.floor,wells.material))
   // Steer, then mirror the right-hand wheel export for the other side, then spin about the axle.
-  const wheels=AXLES.map(([x,y])=>{
-   const steer=new T.Group(),side=new T.Group(),spin=new T.Group()
-   steer.position.set(x,y,meta.hub[2]);side.scale.y=Math.sign(y);car.add(steer);steer.add(side);side.add(spin)
-   parts.wheel.forEach(p=>mesh(spin,p));return {steer,spin,front:x>0}
+  const hub=meta.hub[2],wheels=AXLES.map(([x,y])=>{
+   const steer=new T.Group(),side=new T.Group(),spin=new T.Group(),plane={value:new T.Vector4(0,0,1,-99)}
+   steer.position.set(x,y,hub);side.scale.y=Math.sign(y);car.add(steer);steer.add(side);side.add(spin)
+   const tread={};for(const [geo,name] of parts.wheel){
+    const m=new T.Mesh(geo,tread[name]??=contact(T,shared[name],plane));m.castShadow=m.receiveShadow=true;spin.add(m)}
+   Object.values(tread).forEach((m,i)=>own[`wheel ${x} ${y} ${i}`]=m)
+   return {x,y,steer,spin,plane,lift:0,front:x>0}
   })
+  const at=new T.Vector3(),up=new T.Vector3(),tilt=new T.Quaternion(),turn=new T.Euler(),normal=new T.Vector3(),flat=new T.Plane(),local=new T.Matrix4(),slope={}
   let roll=0
   return {car,
-   pose(steer,speed,braking,dt){
-    roll+=speed*dt/meta.hub[2]
+   // ground: the terrain (height(x,y,top,slope)); without it the wheels stay at ride height.
+   pose(steer,speed,braking,dt,ground){
+    roll+=speed*dt/hub
     for(const w of wheels){w.spin.rotation.y=roll;w.steer.rotation.z=w.front?steer:0}
     own[TAIL].emissiveIntensity=braking?2.4:.18
+    if(!ground)return
+    // Road height above the model's ride plane under each wheel, measured along the body's up.
+    const gap=()=>{car.updateMatrixWorld();up.set(0,0,1).applyQuaternion(car.quaternion)
+     return wheels.map(w=>{at.set(w.x,w.y,hub).applyMatrix4(car.matrixWorld)
+      const h=ground.height(at.x,at.y,at.z+.3,slope);w.ground=h>-999?h:null;w.gx=slope.gx;w.gy=slope.gy
+      return w.ground===null?-1:(h-(at.z-hub*up.z))/Math.max(.3,up.z)})}
+    const [heave,pitch,lean]=ride(gap().map(g=>Math.max(0,g-TRAVEL.bump)))
+    if(heave||pitch||lean){car.position.addScaledVector(up,heave);car.quaternion.multiply(tilt.setFromEuler(turn.set(lean,-pitch,0)))}
+    const gaps=gap()
+    for(const [i,w] of wheels.entries()){
+     const road=w.ground!==null,goal=road?Math.min(TRAVEL.bump,Math.max(-TRAVEL.droop,gaps[i])):-TRAVEL.droop
+     w.lift=goal>w.lift?goal:w.lift+(goal-w.lift)*-Math.expm1(-dt*TRAVEL.settle)
+     w.steer.position.z=hub+w.lift
+    }
+    car.updateMatrixWorld()
+    for(const w of wheels){
+     if(w.ground===null){w.plane.value.set(0,0,1,-99);continue}
+     at.set(w.x,w.y,hub).applyMatrix4(car.matrixWorld);at.z=w.ground
+     flat.setFromNormalAndCoplanarPoint(normal.set(-w.gx,-w.gy,1).normalize(),at).applyMatrix4(local.copy(w.spin.matrixWorld).invert())
+     w.plane.value.set(flat.normal.x,flat.normal.y,flat.normal.z,-flat.constant)
+    }
    },
    dispose(){Object.values(own).forEach(m=>m.dispose())}}
  }

@@ -11,3 +11,6 @@
 !/GS-Drive/driver_mesh_checks.py
 !/GS-Drive/export_car.py
 !/GS-Drive/export_map.py
+!/GS-Drive/town/
+/GS-Drive/town/build/
+/GS-Drive/town/**/__pycache__/

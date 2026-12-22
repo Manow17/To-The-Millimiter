@@ -1,17 +1,25 @@
-import {loadMap} from './terrain.mjs?v=1';
-import {lighting} from './lighting.mjs?v=5';
-import {createDriver} from './driver.mjs?v=18';
+import {loadProving} from './proving.mjs?v=3';
+import {loadTown} from './town.mjs?v=14';
+import {traffic} from './traffic.mjs?v=6';
+import {life} from './life.mjs?v=3';
+import {GS_BOX} from './contact.mjs?v=1';
+import {loadFleet,townSounds} from './fleet.mjs?v=10';
+import {MAPS,chosen,remember} from './maps.mjs?v=6';
+import {board} from './board.mjs?v=3';
+import {lighting} from './lighting.mjs?v=10';
+import {createDriver} from './driver.mjs?v=19';
 import * as T from './three.mjs';
 import {GS,DT,M,Izz,clamp} from './vehicle.mjs?v=12';
-import {loadExterior,tag,PAINTS} from './exterior.mjs?v=6';
-import {multiplayer} from './multiplayer.mjs?v=3';
+import {loadExterior,tag,PAINTS} from './exterior.mjs?v=9';
+import {multiplayer} from './multiplayer.mjs?v=7';
 import {lobby} from './lobby.mjs?v=1';
-import {touchControls} from './touch.mjs?v=1';
+import {touchControls} from './touch.mjs?v=2';
+import {get} from './files.mjs?v=1'
 const canvas=document.getElementById('scene'), car=new GS();
 const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
-const world=new T.Scene(), cab=new T.Scene(), eye=new T.PerspectiveCamera(73,1,.028,10), cam=new T.PerspectiveCamera(73,1,.065,2700);
+const world=new T.Scene(), cab=new T.Scene(), eye=new T.PerspectiveCamera(73,1,.028,10), cam=new T.PerspectiveCamera(73,1,.2,2700);
 const url=name=>'./assets/'+name;
-let mp,panel,pads,lightRig,exterior,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
+let place,desk,streets,town,noises,fleet,scene,fill,mp,panel,pads,lightRig,exterior,driver,renderer,sky,sun,inside,ratio,mirrors=[],parts={},trails=[],track=[],lastMirror=-10;
 const texloader=new T.TextureLoader(), cache={};
 function texture(name,color=true,wrap=true){
  if(!cache[name])cache[name]=texloader.loadAsync(url(name)).then(t=>{
@@ -56,7 +64,7 @@ function mirrorFinish(base,pano,glass){
 async function cockpit(){
  const pedals=cab.userData.driverPedals=[new T.Group(),new T.Group()]
  cab.add(...pedals)
- const [meta,res]=await Promise.all([fetch(seatAsset('cabin.json')).then(r=>r.json()),fetch(seatAsset('cabin.bin')).then(r=>r.arrayBuffer())])
+ const [meta,res]=await Promise.all([get(seatAsset('cabin.json')).then(r=>r.json()),get(seatAsset('cabin.bin')).then(r=>r.arrayBuffer())])
  let bin=res;if(new Uint8Array(bin)[0]==31)bin=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  const materials={}, levels={brown_leather:[.038,.36],leather_white:[.289,.85],dirty_carpet:[.034,.8],polar_fleece:[.453,2.5],scuba_suede:[.094,1.4],poly_wool_herringbone:[.183,1],terlenka:[.448,1],walnut_veneer_02:[.279,2.85]}
  await Promise.all(Object.entries(meta.materials).map(async([name,d])=>{
@@ -212,48 +220,25 @@ function reflect(){
  renderer.setRenderTarget(null);renderer.shadowMap.autoUpdate=old;mirrorRig.visible=true;
 }
 
+// Sky, fill light, tyre marks and the chosen map.
 async function ground(){
- const [pano,pave,map]=await Promise.all([texture('airfield.jpg',true,false),texture('asphalt.jpg'),loadMap(url)]);
- sky=put(world,new T.SphereGeometry(1950,80,40),basic(0xffffff,{map:pano,side:T.BackSide,fog:false,depthWrite:false}));sky.rotation.x=PI/2;sky.rotateOnWorldAxis(Z,-.35);sky.scale.y=.74;sky.renderOrder=-5;
- world.fog=new T.FogExp2(0xc0cdd4,.00165);
- const fill=new T.HemisphereLight(0xe0edff,0xe5d6c4,1.8);fill.position.copy(Z);world.add(fill)
- // The Blender map: concrete tinted by its materials, textured in world metres along each face's main axis.
- const {pos,nor,mat,index,meta}=map,n=mat.length,uv=new Float32Array(n*2),color=new Float32Array(n*3);
- for(let i=0;i<n;i++){
-  const [x,y,z]=pos.subarray(i*3,i*3+3),[a,b,c]=nor.subarray(i*3,i*3+3).map(Math.abs);
-  const [u,v]=c>=a&&c>=b?[x,y]:a>=b?[y,z]:[x,z];uv[i*2]=u/4.4;uv[i*2+1]=v/4.4
-  color.set(meta.materials[mat[i]].color.map(v=>v*34),i*3)
- }
- const shape=new T.BufferGeometry();shape.setIndex(new T.BufferAttribute(index,1));
- shape.setAttribute('position',new T.BufferAttribute(pos,3));shape.setAttribute('normal',new T.BufferAttribute(nor,3));shape.setAttribute('uv',new T.BufferAttribute(uv,2));shape.setAttribute('color',new T.BufferAttribute(color,3))
- const concrete=solid(0xffffff,{map:pave,vertexColors:true,roughness:.86,side:T.DoubleSide}),{step,width,material:ink}=meta.grid,f=v=>v.toFixed(5);
- // The floor's painted measuring grid, antialiased and averaged out with distance.
- concrete.onBeforeCompile=s=>{
-  s.uniforms.ink={value:new T.Color(...meta.materials[ink].color.map(v=>v*34))};
-  s.vertexShader='varying vec3 groundPos;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ngroundPos=(modelMatrix*vec4(transformed,1.)).xyz;')
-  s.fragmentShader='varying vec3 groundPos;uniform vec3 ink;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-   if(abs(groundPos.z)<.003){
-    vec2 aa=fwidth(groundPos.xy),d=abs(fract(groundPos.xy/${f(step)}+.5)-.5)*${f(step)};
-    vec2 cover=1.-smoothstep(${f(width/2)}-aa*.5,${f(width/2)}+aa*.5,d);
-    float line=mix(max(cover.x,cover.y),${f(2*width/step)},smoothstep(${f(width/2)},${f(width*3)},max(aa.x,aa.y)));
-    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*ink/max(vColor,vec3(.001)),line);
-   }`)
- }
- const floor=put(world,shape,concrete);floor.castShadow=floor.receiveShadow=true
- car.ground=map.ground;car.reset()
- // Apron to the horizon and a concrete barrier just inside the edge of the floor.
- const apron=pave.clone();apron.repeat.set(258,258);put(world,new T.PlaneGeometry(1140,1140),solid(0x7d7b78,{map:apron,roughness:.9}),0,0,-.03).receiveShadow=true
- const [x0,y0,x1,y1]=meta.bounds,gray=[],red=[];
- for(const [ax,ay,bx,by] of [[x0,y0,x1,y0],[x1,y0,x1,y1],[x1,y1,x0,y1],[x0,y1,x0,y0]]){
-  const len=Math.hypot(bx-ax,by-ay),count=Math.ceil(len/6),dx=(bx-ax)/len,dy=(by-ay)/len,ang=Math.atan2(dy,dx);
-  for(let i=0;i<count;i++){
-   const t=(i+.5)*len/count,x=ax+dx*t-dy*.21,y=ay+dy*t+dx*.21;
-   gray.push([x,y,.44,len/count,.42,.88,ang]);if(i%2===0)red.push([x,y,.6,len/count,.436,.43,ang])
-  }
- }
- const box=new T.BoxGeometry();batch(box,solid(0xd3cfc6),gray);batch(box,solid(0xbf351f),red)
+ const pano=await texture(place.sky,true,false);
+ sky=put(world,new T.SphereGeometry(1950,80,40),basic(0xffffff,{map:pano,side:T.BackSide,fog:false,depthWrite:false}));sky.rotation.x=PI/2;sky.rotateOnWorldAxis(Z,-.35);sky.scale.y=place.squash;sky.renderOrder=-5;
+ world.fog=new T.FogExp2(place.fog,place.haze);
+ fill=new T.HemisphereLight(0xe0edff,0xe5d6c4,1.8);fill.position.copy(Z);world.add(fill)
+ scene=await (place.id==='town'?loadTown:loadProving)({T,renderer,url,world,texture,put,solid,batch,size:matchMedia('(pointer:coarse)').matches?512:1024});
+ car.ground=scene.ground;car.reset()
  const g=new T.BufferGeometry();const data=new Float32Array(6000*18);g.setAttribute('position',new T.BufferAttribute(data,3).setUsage(T.DynamicDrawUsage));g.setDrawRange(0,0)
  const strips=put(world,g,basic(0x181818,{side:T.DoubleSide,transparent:true,opacity:.46,depthWrite:false}));strips.frustumCulled=false;track={g,data,cursor:0,count:0};
+}
+// The town's narrow streets: sun and sky reach the cabin and the car only where they reach the road.
+const patch={sun:1,r:0,g:0,b:0};
+function shade(dt){
+ if(!scene.light)return
+ const {x,y,h,a}=car,c=Math.cos(a),s=Math.sin(a),l=scene.light(x,y,{});let open=0;for(const d of [-1.2,0,1.2])open+=scene.sunlit(x+c*d,y+s*d,h+1.1)/3;
+ const k=-Math.expm1(-dt*9);patch.sun+=(open-patch.sun)*k;for(const i of 'rgb')patch[i]+=(l[i]-patch[i])*k;
+ fill.color.setRGB(patch.r,patch.g,patch.b).multiplyScalar(PI);fill.groundColor.copy(fill.color).multiplyScalar(.45);fill.intensity=1;
+ lightRig.cabin(patch.sun,clamp((patch.r+patch.g+patch.b)/1.5,.22,1),inside)
 }
 function traces(){
  const c=Math.cos(car.a),s=Math.sin(car.a);
@@ -271,7 +256,7 @@ const recordings={},voice={},engineRPM=[760,1300,2030,2990,4350,6180],sourceHz=[
 const effects=['rpm0','rpm1','rpm2','rpm3','rpm4','rpm5','road','skid','scrub','pull','release','impact'];
 async function preloadSounds(){
  await Promise.all(effects.map(async id=>{
-  const path=url(id+'.wav');const r=await fetch(path+(!path.startsWith('data:')?'?take=4':''));if(!r.ok)throw Error('Missing recording '+id);
+  const path=url(id+'.wav');const r=await get(path+(!path.startsWith('data:')?'?take=4':''));
   recordings[id]=await r.arrayBuffer();
   if(audio)decode(id)
  }))
@@ -295,6 +280,7 @@ function unlock(){
  const cut=audio.createBiquadFilter();cut.type='highpass';cut.frequency.value=28;cut.Q.value=.55;
  engineFilter.connect(cut);cut.connect(master);
  for(const id of Object.keys(recordings))decode(id)
+ noises?.attach(audio,master)
 }
 function playOnce(id,level,rate){
  if(!audio||paused||muted||!(recordings[id] instanceof AudioBuffer))return;
@@ -342,7 +328,7 @@ function pause(value){
  lastTick=performance.now();paused=value;keys={};drag=null;lookX=lookY=0;sound()
 }
 function reset(){
- lightRig.refresh();car.reset();mp?.spawn();for(const key in gaze)gaze[key]=0;lookX=lookY=yaw=pitch=0;drag=null;lastMirror=-10;
+ town?.reset();lightRig.refresh();car.reset();mp?.spawn();for(const key in gaze)gaze[key]=0;lookX=lookY=yaw=pitch=0;drag=null;lastMirror=-10;
  track.cursor=track.count=0;track.g.setDrawRange(0,0);
  pause(false)
 }
@@ -359,6 +345,11 @@ function zoom(delta){
  fieldOfView=clamp(fieldOfView+delta,60,110);
  try{localStorage.setItem('gsDrive.'+fovKey(),String(fieldOfView))}catch{}
 }
+// The horn: pigeons take off and other drivers answer.
+function honk(){
+ if(!noises||paused)return
+ noises.horn(0,0,1,false,true);streets.horn(car.x,car.y);town.honk(car.x,car.y)
+}
 async function fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}}
 const driving=['Space','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','KeyC','KeyV']
 addEventListener('keydown',e=>{
@@ -372,7 +363,9 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyR'&&track.g){reset();return}
  if(e.code==='KeyM'){muted=!muted;sound()}
  if(e.code==='KeyF')fullscreen()
+ if(e.code==='KeyH')honk()
  if(e.code==='KeyN'){panel?.toggle();return}
+ if(e.code==='KeyB'){pause(true);desk.menu(MAPS.indexOf(place));return}
  if(e.code==='KeyV')switchView()
  if(paused&&driving.includes(e.code))pause(false)
  if(!paused){advance();keys[e.code]=1}
@@ -392,8 +385,13 @@ canvas.onpointermove=e=>{if(drag&&drag[2]===e.pointerId){
 canvas.onlostpointercapture=e=>{
  if(drag&&drag[2]===e.pointerId){drag=null;lookX=lookY=0}
 }
+// Circle honks and triangle switches views on a controller (B and Y on an Xbox one).
+const held=[];
+function buttons(pad){
+ for(const [i,act] of [[1,honk],[3,()=>switchView()]]){const on=!!pad?.buttons[i]?.pressed;if(on&&!held[i])act();held[i]=on}
+}
 function input(){
- let pad;try{pad=navigator.getGamepads?.()?.[0]}catch{}const value=i=>pad?.buttons[i]?.value||0,axis=i=>{const x=pad?.axes[i]||0;return Math.sign(x)*clamp((Math.abs(x)-.1)/.9,0,1)}
+ let pad;try{pad=navigator.getGamepads?.()?.[0]}catch{}buttons(pad);const value=i=>pad?.buttons[i]?.value||0,axis=i=>{const x=pad?.axes[i]||0;return Math.sign(x)*clamp((Math.abs(x)-.1)/.9,0,1)}
  const shoulder=keys.ShiftLeft||keys.ShiftRight;
  const steer=+(keys.KeyA||keys.ArrowLeft||0)-(keys.KeyD||keys.ArrowRight||0),stick=axis(0)
  return {gas:keys.KeyW||keys.ArrowUp||value(7),back:keys.KeyS||keys.ArrowDown||value(6),hand:keys.Space||value(0),steer:steer||-stick*(.36+.64*stick**2)/(1+.002*car.speed**2),analog:!!stick&&!steer,look:clamp(lookX+(keys.KeyQ||0)*(shoulder?2.54:.68)-(keys.KeyE||0)*(shoulder?2.54:1.08)-axis(2)*2.4,-2.59,2.59),up:clamp(lookY-axis(3)*.74-(keys.KeyC ? .82 : 0),-.82,.8)}
@@ -417,15 +415,47 @@ function glance(dt,k,c,m){
 }
 // Third person: a camera trailing the heading with some lag, orbiting with the look controls,
 // and your own car as the Blender exterior in your multiplayer paint.
-const chase={on:saved('view',0)===1,ready:false,heading:0,at:new V(),goal:new V(),model:null,paint:-1,loading:false};
+const chase={on:saved('view',0)===1,ready:false,heading:0,free:1,lift:0,at:new V(),goal:new V(),model:null,paint:-1,loading:false};
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // A chip in the top-right corner switches views on touch screens (V on a keyboard). It names the other view.
+const fineChips=!matchMedia('(pointer:coarse)').matches;
 const viewChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Switch view (V)'});
-viewChip.style.cssText='left:auto;right:14px';viewChip.classList.toggle('idle',!matchMedia('(pointer:coarse)').matches);
+viewChip.style.position='static';viewChip.classList.toggle('idle',fineChips);
 viewChip.onclick=()=>{viewChip.blur();switchView()}
 function switchView(on=!chase.on){
  chase.on=on;chase.ready=false;viewChip.textContent=on?'Cockpit':'Third person'
  try{localStorage.setItem('gsDrive.view',on?'1':'0')}catch{}
+}
+// The share of the way from a to b that keeps clear of every house and wall. Posts are too thin to count.
+const AIR=.45;   // more than the near plane's reach, or the camera would look through the wall beside it
+function openWay(ground,a,b){
+ let free=1;const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,go=dx*dx+dy*dy
+ const hit=(s,w)=>{const z=a.z+dz*s;if(s<free&&z>w.bottom&&z<w.top+.3)free=Math.max(0,s)}
+ for(const w of ground.walls(a.x,a.y,Math.sqrt(go)+AIR)){
+  const len=Math.hypot(w.bx-w.ax,w.by-w.ay);if(len<.5)continue
+  const from=(a.x-w.ax)*w.nx+(a.y-w.ay)*w.ny,to=(b.x-w.ax)*w.nx+(b.y-w.ay)*w.ny,side=Math.sign(from)||1
+  if(to*side<AIR&&to*side<from*side){
+   const s=Math.max(0,(from*side-AIR)/((from-to)*side)),along=((a.x+dx*s-w.ax)*(w.bx-w.ax)+(a.y+dy*s-w.ay)*(w.by-w.ay))/len;if(along>=0&&along<=len)hit(s,w)
+  }
+  for(const [x,y] of [[w.ax,w.ay],[w.bx,w.by]]){   // round the ends
+   const px=a.x-x,py=a.y-y,half=px*dx+py*dy,root=half*half-go*(px*px+py*py-AIR*AIR);if(half<0&&root>0)hit((-half-Math.sqrt(root))/go,w)
+  }
+ }
+ return free
+}
+// The share of it that no other car blocks with b lifted by up.
+function pastCars(a,b,up){
+ let free=1;const dx=b.x-a.x,dy=b.y-a.y,dz=b.z+up-a.z
+ for(const o of streets?.cars||[]){
+  if(o.away||Math.abs(o.x-a.x)+Math.abs(o.y-a.y)>16)continue
+  // Clip the line against the car's box, with some air around it.
+  const c=Math.cos(o.a),s=Math.sin(o.a),x=a.x-o.x,y=a.y-o.y,{nose,tail,side}=o.box,height=o.kind.box[3];let from=0,to=1;
+  for(const [at,go,low,high] of [[c*x+s*y,c*dx+s*dy,-tail-.35,nose+.35],[c*y-s*x,c*dy-s*dx,-side-.25,side+.25],[a.z-o.z,dz,0,height+.6]]){
+   const p=(low-at)/go,q=(high-at)/go;from=Math.max(from,Math.min(p,q));to=Math.min(to,Math.max(p,q))
+  }
+  if(from>0&&from<to)free=Math.min(free,from)
+ }
+ return free
 }
 function chaseCamera(dt,c){
  const paint=mp.me.paint;
@@ -437,7 +467,7 @@ function chaseCamera(dt,c){
  }
  if(chase.model){
   const {car:shell}=chase.model;shell.visible=true;shell.position.copy(offset);shell.quaternion.copy(body)
-  chase.model.pose(c.steer,c.u,c.br>.05,dt)
+  chase.model.pose(c.steer,c.u,c.br>.05,dt,c.ground)
  }
  if(!chase.ready){chase.heading=c.a;chase.ready=true}
  chase.heading+=wrap(c.a-chase.heading)*(-Math.expm1(-dt*3.2))
@@ -447,12 +477,17 @@ function chaseCamera(dt,c){
  goal.z=Math.max(goal.z,c.ground.height(goal.x,goal.y,goal.z+2)+.5);
  if(chase.at.distanceToSquared(goal)>400)chase.at.copy(goal);else chase.at.lerp(goal,-Math.expm1(-dt*12))
  cam.fov=Math.min(fieldOfView,74)+Math.min(6,c.speed*.15);cam.updateProjectionMatrix()
- cam.position.copy(chase.at);cam.up.copy(Z);cam.lookAt(target)
+ // With a wall behind the car the camera moves in, and up to keep seeing over the roof.
+ // With another car right behind it rises to look over that one's roof.
+ let up=0,past=pastCars(target,chase.at,0);while(past<1&&up<2.4)past=pastCars(target,chase.at,up+=.6);
+ chase.lift+=(up-chase.lift)*-Math.expm1(-dt*(up>chase.lift?9:2));chase.at.z+=chase.lift
+ const wall=openWay(c.ground,target,chase.at),free=Math.min(wall,Math.max(.4,past));chase.free=Math.max(.12,Math.min(wall,chase.free+(free-chase.free)*-Math.expm1(-dt*(free<chase.free?18:3))))
+ cam.position.lerpVectors(target,chase.at,chase.free);cam.position.z+=(1-chase.free)*1.9;chase.at.z-=chase.lift;cam.up.copy(Z);cam.lookAt(target)
 }
-function exteriorModel(){return exterior??=loadExterior(T,url,renderer,sky)}
+let exteriorModel;
 let gear=-5
 function draw(dt,k){
- const c=car, t=c.time,m=motion;
+ const now=performance.now(),c=car, t=c.time,m=motion;
  glance(dt,k,c,m)
  yaw=gaze.x;pitch=gaze.y
  const vibration=m*(Math.sin(t*84)*(.00012+.000011*c.speed)+Math.sin(t*37)*(.00032*c.slip+.003*c.shock+.006*c.impact))
@@ -476,8 +511,10 @@ function draw(dt,k){
  parts.tach.quaternion.setFromAxisAngle(needle,-4*PI/3*(c.rpm-810)/8000)
  parts.speed.quaternion.setFromAxisAngle(needle,-4*PI/3*c.speed*2.23694/160)
  if(gear!==c.gear){gear=c.gear;for(let i=0;i<6;i++)parts['indicator'+i].children[0].material.color.setHex(i===(gear<0?1:3)?0x63ff9c:0x151515)}
- lightRig.move(c)
+ shade(dt);lightRig.move(c)
+ if(scene.update?.(cam.position,now/1000))lightRig.refresh()
  if(mp.update(dt,cam.position))lightRig.refresh()
+ if(fleet?.draw(streets.cars,cam,now/1000))lightRig.refresh()
  if(!chase.on&&(t-lastMirror>1/30||lastMirror>t||Math.abs(k.look-yaw)>.07)){
  lastMirror=t;
  reflect()
@@ -485,38 +522,71 @@ function draw(dt,k){
  sky.position.copy(cam.position);lightRig.render(cam,!chase.on);
 }
 let prev=0,acc=0,rest=0,lastTick=0;
+// Traffic and street life for the time about to be simulated. In a room, the leader's traffic is everyone's.
+// If the leader's window sleeps, everyone runs their own until it is back.
+let shared=0,heard=-Infinity;
+const following=()=>mp.active&&!mp.leads&&performance.now()-heard<2500;
+function bustle(dt){
+ streets.follow(following());if(mp.active&&mp.leads&&(shared+=dt)>.14){shared=0;mp.traffic(streets.state())}
+ streets.run(dt,car,mp?.present()||[]);town.settle(car);if(town.run(dt,car,GS_BOX,streets.cars))lightRig?.refresh()
+ for(const e of streets.events.splice(0))if(e.type==='horn')noises.horn(e.x,e.y,e.pitch,e.long);else if(Math.hypot(e.x-car.x,e.y-car.y)<30)thump(Math.min(.8,e.force*.08))
+}
 function advance(){
  const now=performance.now();
- if(!lastTick||paused){lastTick=now;return}
- const k=input();
- acc+=Math.min(1.1,(now-lastTick)*.001);lastTick=now;
- let steps=0;
- while(acc>=DT){car.step(k);mp?.collide();acc-=DT;if(++steps===6){traces();steps=0}}
+ if(!lastTick)lastTick=now;
+ const dt=Math.min(1.1,(now-lastTick)*.001);lastTick=now;
+ // The town lives on behind the pause and lobby screens while others are in it.
+ if(paused){if(streets&&mp?.active)bustle(dt);return}
+ const k=input();acc+=dt;
+ let steps=0;if(streets)bustle(dt);const report=following()?mp.bump:null;
+ while(acc>=DT){car.step(k);mp?.collide();streets?.collide(car,M,Izz,report);acc-=DT;if(++steps===6){traces();steps=0}}
  if(steps)traces()
+ if(car.h<-40)reset()   // knocked out of the world
 }
 function frame(now){
  const elapsed=Math.min(.15,(now-prev)*.001);prev=now;
  // Other drivers keep moving behind the pause and lobby screens.
  const crowd=mp.active;
  if(!paused||crowd){
- if(!paused)advance();const k=input();
- const idle=!crowd&&Math.abs(yaw)+Math.abs(pitch)+Math.abs(gaze.neck)<.001&&car.speed===0&&!k.gas&&!k.back&&!k.hand&&!k.steer&&!k.look&&!k.up&&!drag;
+ advance();const k=input();
+ const idle=!crowd&&!streets&&Math.abs(yaw)+Math.abs(pitch)+Math.abs(gaze.neck)<.001&&car.speed===0&&!k.gas&&!k.back&&!k.hand&&!k.steer&&!k.look&&!k.up&&!drag;
  if(!idle)rest=0;else rest+=elapsed;
  if(rest<1.6||now-(frame.last||0)>110){draw(elapsed,k);frame.last=now}
  }
  requestAnimationFrame(frame)
 }
+// Change maps with a fresh page: everything the old one held is gone for good. A room travels together.
+function travel(index,together=true){
+ remember(index);if(mp?.code&&together)mp.travel(MAPS[index].id)
+ if(mp?.code)history.replaceState(null,'','#room='+mp.code+'&map='+MAPS[index].id);else if(location.hash)history.replaceState(null,'',location.pathname+location.search)
+ setTimeout(()=>location.reload(),mp?.code&&together?250:0)
+}
 async function start(){
+ let begin;const ticket=new Promise(done=>begin=done);
+ desk=board(MAPS.map(m=>({...m,postcard:url(m.postcard)})),{pick:i=>place?travel(i):begin(i),onClose:()=>pause(false)});
+ let index=chosen();if(index<0){desk.choose(0);index=await ticket;remember(index)}
+ place=MAPS[index];desk.loading(index);let done=0;const part=(weight,job)=>job.then(v=>{desk.progress(Math.min(1,(done+=weight)/100));return v});
  renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.autoClear=false;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  resize();addEventListener('resize',resize)
- await Promise.all([cockpit(),ground(),preloadSounds(),createDriver(T,cab,url).then(rig=>driver=rig)])
- lightRig=lighting(T,renderer,world,cab,eye,sky,sun)
+ await Promise.all([part(18,cockpit()),part(30,ground()),part(8,preloadSounds()),part(12,createDriver(T,cab,url).then(rig=>driver=rig))])
+ lightRig=lighting(T,renderer,world,cab,eye,sky,sun,place.light);shade(1)
+ const env=scene.capture?.()
+ if(place.id==='town'){
+  const fine=!matchMedia('(pointer:coarse)').matches;fleet=await part(20,loadFleet({T,url,town:scene,world,fine}));
+  noises=townSounds(car);town=life({T,town:scene,sounds:noises,M,Izz});
+  streets=traffic({meta:scene.meta,ground:scene.ground,kinds:fleet.kinds,count:fine?34:22,hidden:(x,y)=>Math.hypot(x-cam.position.x,y-cam.position.y)>25&&!scene.visible(x,y,cam.position.z+.4)})
+ }
  cam.layers.enable(3)
- mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel})
+ exteriorModel=()=>exterior??=loadExterior(T,url,renderer,sky,env)
+ mp=multiplayer({T,world,car,M,Izz,tag,paints:PAINTS,exterior:exteriorModel,map:place.id,onTravel:id=>{const i=MAPS.findIndex(m=>m.id===id);if(i>=0&&MAPS[i]!==place)travel(i,false)},onTraffic:data=>{heard=performance.now();streets?.apply(data)},onBump:data=>streets?.bump(data)})
  panel=lobby(mp,PAINTS,{onOpen:()=>pause(true),onClose:()=>pause(false)})
- pads=touchControls((code,on)=>{advance();if(on){unlock();if(paused)pause(false)}keys[code]=on?1:0})
- const corner=document.createElement('div');corner.className='mp';corner.append(viewChip);document.body.append(corner);switchView(chase.on)
+ pads=touchControls((code,on)=>{advance();if(on){unlock();if(paused)pause(false)}keys[code]=on?1:0;if(on&&code==='KeyH')honk()})
+ const corner=document.createElement('div'),mapChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Change map (B)',textContent:'Maps'});
+ corner.className='mp';corner.style.cssText='position:fixed;top:14px;right:14px;z-index:5;display:flex;gap:8px';mapChip.style.position='static';mapChip.classList.toggle('idle',fineChips);mapChip.onclick=()=>{mapChip.blur();pause(true);desk.menu(index)};
+ corner.append(mapChip,viewChip);document.body.append(corner);switchView(chase.on)
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
- draw(.01,input());prev=lastTick=performance.now();setInterval(()=>{advance();sound()},1000/60);requestAnimationFrame(frame)
+ // The car's own body: ready before the first outside view, or fetched quietly behind the wheel.
+ const shell=exteriorModel();if(chase.on){await part(12,shell);draw(.01,input());await shell}
+ draw(.01,input());renderer.getContext().finish();desk.arrive();prev=lastTick=performance.now();setInterval(()=>{advance();sound()},1000/60);requestAnimationFrame(frame)
 }
-start().catch(console.error)
+start().catch(e=>{console.error(e);desk?.fail('RELOAD TO TRY AGAIN')})

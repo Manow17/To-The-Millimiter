@@ -25,7 +25,7 @@ const LAYOUT=`
  <button class="tc-steer" data-code="KeyD" aria-label="Steer right">${arrow('M8.5 4l9 8-9 8z')}</button>
 </div>
 <div class="tc-pedals">
- <div class="tc-stack"><button class="tc-hand" data-code="Space" aria-label="Handbrake">HAND</button>
+ <div class="tc-stack"><button class="tc-hand" data-code="KeyH" aria-label="Horn">HORN</button><button class="tc-hand" data-code="Space" aria-label="Handbrake">HAND</button>
  <button class="tc-brake" data-code="KeyS" aria-label="Brake or reverse">BRAKE</button></div>
  <button class="tc-gas" data-code="KeyW" aria-label="Accelerate">GAS</button>
 </div>`

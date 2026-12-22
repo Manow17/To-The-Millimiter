@@ -1,11 +1,13 @@
 // The drivable world from the Blender map (export_map.py): its mesh, surface heights and walls.
 // Flat-ish triangles are ground, either side up (some faces in the map are flipped).
 // Steep triangles are walls, kept as 2D segments with a height span.
+import {get} from './files.mjs?v=1'
 const CELL=2, STEEP=.3, NONE=-1e3;
-// Start facing the ramps, with free slots across the floor for other drivers.
+// Proving ground: start facing the ramps, with free slots across the floor for other drivers.
 const SPAWN={x:90,y:3,a:Math.PI};
 
-export function terrain(pos,index,[x0,y0,x1,y1],spawn=SPAWN){
+// extra: more walls as [ax,ay,bx,by,bottom,top], for maps whose houses and posts are not part of the ground mesh.
+export function terrain(pos,index,[x0,y0,x1,y1],spawn=SPAWN,extra=[]){
  const ground=new Map(),walls=new Map(),cell=v=>Math.floor(v/CELL),key=(i,j)=>(i+4096)*8192+j+4096;
  const add=(map,item,ax,ay,bx,by)=>{for(let i=cell(ax);i<=cell(bx);i++)for(let j=cell(ay);j<=cell(by);j++){const k=key(i,j);(map.get(k)||map.set(k,[]).get(k)).push(item)}};
  const seen=new Set(),wall=(ax,ay,bx,by,bottom,top)=>{
@@ -33,6 +35,7 @@ export function terrain(pos,index,[x0,y0,x1,y1],spawn=SPAWN){
   const low=Math.max(bottom,Math.min(height(mx+nx,my+ny),height(mx-nx,my-ny)));
   if(top-low>.05)wall(ax,ay,bx,by,low,top)
  }
+ for(const w of extra)wall(...w)
  // A barrier just inside the edge of the floor.
  const e=.42,corners=[[x0+e,y0+e],[x1-e,y0+e],[x1-e,y1-e],[x0+e,y1-e]];
  corners.forEach((p,i)=>{const q=corners[(i+1)%4];wall(...p,...q,NONE,-NONE)});
@@ -69,8 +72,8 @@ export function terrain(pos,index,[x0,y0,x1,y1],spawn=SPAWN){
 
 // Fetch map.json/map.bin; returns the scene mesh pieces and the terrain.
 export async function loadMap(url){
- const meta=await fetch(url('map.json')).then(r=>r.json());
- let raw=await fetch(url('map.bin')).then(r=>r.arrayBuffer());
+ const meta=await get(url('map.json')).then(r=>r.json());
+ let raw=await get(url('map.bin')).then(r=>r.arrayBuffer());
  if(new Uint8Array(raw,0,2).join()==='31,139')raw=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
  return unpack(meta,raw)
 }

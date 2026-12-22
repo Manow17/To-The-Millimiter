@@ -30,3 +30,6 @@ https://bigsoundbank.com/car-door-3-s1524.html
 Hand brake — mhtaylor67 via sample.cloud, and Soundza
 https://sample.cloud/sounds/ast_01M8Z7TKQDEBEVCKM8ZC3QMDCE
 https://soundza.com/sound/handbrake
+
+Borgo Vespro, its street furniture, textures, drivers and the ten traffic cars are original work, modelled in code for this game.
+The cars are fictional designs. Horns, bells and wing beats are synthesised in the browser.

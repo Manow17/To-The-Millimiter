@@ -1,4 +1,5 @@
 // All distances in this rig are millimetres. The root converts once to cabin metres.
+import {get} from './files.mjs?v=1'
 const {sin,cos,PI,abs,min,max,sqrt,exp}=Math, tau=2*PI
 const clip=(x,l=0,h=1)=>max(l,min(h,x)), smooth=x=>(x=clip(x),x*x*(3-2*x))
 export function gripPose(rotation,side) {
@@ -73,7 +74,7 @@ export async function createDriver(T,scene,asset) {
  }
  async function unpack(file){
   const path=asset(file)
-  const bytes=await fetch(path.startsWith('data:')?path:path+'?v=11').then(r=>r.arrayBuffer())
+  const bytes=await get(path.startsWith('data:')?path:path+'?v=11').then(r=>r.arrayBuffer())
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  }
  const data=await unpack('grip.bin')

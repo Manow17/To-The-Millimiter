@@ -1,7 +1,8 @@
 // The same low afternoon light reaches the runway and the cabin.
 // The exterior stays in world space while the interior rotates under the sun.
-export function lighting(T,renderer,world,cab,eye,sky,sun){
- const V=T.Vector3, light=new V(8.7,2.49,2.23).normalize()
+// mood: where the sun stands, its colour and strength, and the glow it leaves in the sky.
+export function lighting(T,renderer,world,cab,eye,sky,sun,mood){
+ const V=T.Vector3, light=new V(...mood.sun).normalize()
  // The warm solar aureole is attached to the sky, including in the mirrors.
  sky.material.onBeforeCompile=s=>{
   s.uniforms.solar={value:light}
@@ -16,7 +17,7 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
    diffuseColor.rgb+=radiance*(.11*exp(-t*10.)+.37*exp(-t*149.)+1.6*exp(-t*4200.));
   `)
  }
- const runway=new T.DirectionalLight(0xffedce,3.15)
+ const runway=new T.DirectionalLight(mood.colour,mood.strength)
  runway.castShadow=true;world.add(runway,runway.target)
  function setup(key,size,radius,range,near,far,bias,offset){
   const s=key.shadow
@@ -26,11 +27,11 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
   s.autoUpdate=false;s.needsUpdate=true
  }
  const large=renderer.capabilities.maxTextureSize>=4096
- setup(runway,large?2048:1024,1.3,36,1,132,-.00015,.025)
+ setup(runway,large?2048:1024,1.3,36,1,132,-.00015,mood.bias??.025)
  setup(sun,large?2048:1024,2.4,1.78,4,14,-.000073,.00155)
  sun.color.setHex(0xffe6c6);sun.intensity=4.17
  sun.target.position.set(-.19,.06,.82);cab.add(sun.target)
- const Z=new V(0,0,1)
+ const Z=new V(0,0,1),texel=72/runway.shadow.mapSize.x,across=new V().crossVectors(Z,light).normalize(),along=new V().crossVectors(light,across).normalize()
  let lastYaw=10,dirty=true
  // A shadow-only body gives the car a moving silhouette even in the mirrors.
  const chassis=new T.Group();world.add(chassis)
@@ -46,7 +47,8 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
   const p=runway.target.position
   if(dirty||Math.hypot(p.x-c.x,p.y-c.y,p.z-c.h)>5){
    runway.shadow.needsUpdate=true
-   p.set(Math.round(c.x/4)*4,Math.round(c.y/4)*4,Math.round(c.h))
+   // Whole shadow texels only, or every edge would crawl as the map follows the car.
+   p.set(c.x,c.y,c.h);for(const axis of [across,along])p.addScaledVector(axis,Math.round(p.dot(axis)/texel)*texel-p.dot(axis))
    runway.position.copy(p).addScaledVector(light,64);dirty=false
   }
   // Update while moving even when the light's shadow projection is stationary.
@@ -117,12 +119,13 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
  const occlusion=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const glow=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const uniforms={beauty:{value:color.texture},depthMap:{value:color.depthTexture},occlusion:{value:occlusion.texture},glow:{value:glow.texture},
-  px:{value:new T.Vector2()},lens:{value:new T.Vector2()},limits:{value:new T.Vector2(eye.near,eye.far)}}
+  px:{value:new T.Vector2()},lens:{value:new T.Vector2()},limits:{value:new T.Vector2(eye.near,eye.far)},reach:{value:3.5}}
  const vertexShader='varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}'
  const shared=`
  varying vec2 st;
  uniform sampler2D beauty,depthMap,occlusion,glow;
  uniform vec2 px,lens,limits;
+ uniform float reach;
  float distanceAt(vec2 uv){
   float d=textureLod(depthMap,uv,0.).r;
   return limits.x*limits.y/(limits.y-d*(limits.y-limits.x));
@@ -179,12 +182,13 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
  void main(){
   vec3 c=texture2D(beauty,st).rgb;
   float d=distanceAt(st);
-  if(d<3.5){
-   float total=0.,weight=0.;
+  if(d<reach){
+   // Nine whole texels with equal weight: together they cancel the pattern of the sampling directions.
+   float total=0.,weight=0.;vec2 centre=(floor(gl_FragCoord.xy*.5)+.5)*2.*px;
    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
     vec2 shift=vec2(float(i),float(j));
-    vec2 a=textureLod(occlusion,st+shift*px*1.95,0.).rg;
-    float w=(1.-.24*dot(shift,shift))*exp(-abs(a.g*3.5-d)*33.);
+    vec2 a=textureLod(occlusion,centre+shift*px*2.,0.).rg;
+    float w=exp(-abs(a.g*3.5-d)*33.);
     total+=w*a.r;weight+=w;
    }
    float ao=weight<.001?1.:total/weight;
@@ -218,12 +222,15 @@ export function lighting(T,renderer,world,cab,eye,sky,sun){
    uniforms.px.value.set(1/size.x,1/size.y)
   }
   const view=cockpit?eye:cam,f=Math.tan(view.fov*Math.PI/360)
-  uniforms.lens.value.set(f*view.aspect,f);uniforms.limits.value.set(view.near,view.far)
+  uniforms.lens.value.set(f*view.aspect,f);uniforms.limits.value.set(view.near,view.far);uniforms.reach.value=cockpit?3.5:0
   renderer.setRenderTarget(color);renderer.clear();renderer.render(world,cam)
   if(cockpit){renderer.clearDepth();renderer.render(cab,eye)}
-  renderer.setRenderTarget(occlusion);quad.material=contact;renderer.render(scene,camera)
+  // Close contact shading is made for the cabin; on open ground its noise would show as stripes.
+  if(cockpit){renderer.setRenderTarget(occlusion);quad.material=contact;renderer.render(scene,camera)}
   renderer.setRenderTarget(glow);quad.material=scatter;renderer.render(scene,camera)
   renderer.setRenderTarget(null);quad.material=finish;renderer.render(scene,camera)
  }
- return {move,render,refresh(){runway.shadow.needsUpdate=true;dirty=true}}
+ // Sunlight and skylight in the cabin, each from 0 (deep shade) to 1 (open road).
+ function cabin(direct,ambient,inside){sun.intensity=4.17*direct;inside.intensity=1.38*ambient}
+ return {move,render,cabin,refresh(){runway.shadow.needsUpdate=true;dirty=true}}
 }
