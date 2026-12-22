@@ -33,7 +33,8 @@ The car cannot roll onto its roof. The mechanics are in `GS-Drive/dist/crash.mjs
 | Look over your shoulder | Shift + Q or E |
 | Look down | C |
 | Adjust field of view | + and − |
-| Repair and reset | R, or the Repair chip once the car is bent |
+| Repair on the spot | X, square on a controller, or the Repair chip once the car is bent |
+| Restart with a fresh car | R, or the Restart chip once the car is bent |
 | Pause or resume | P |
 | Mute or unmute | M |
 | Fullscreen | F |

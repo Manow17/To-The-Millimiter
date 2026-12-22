@@ -1,6 +1,6 @@
 // Crash tests for dist/crash.mjs: a barrier, a pole, two cars, then hundreds of random crashes.
 import {outline,Shell,scrape,clash} from './dist/crash.mjs'
-import {DT} from './dist/vehicle.mjs'
+import {DT,GS as Drivable} from './dist/vehicle.mjs'
 import assert from 'node:assert/strict'
 
 const GS={nose:2.28,tail:2.62,side:.88,mass:1740},SMALL={nose:1.62,tail:1.7,side:.74,mass:900},VAN={nose:2.86,tail:2.84,side:1,mass:2700}
@@ -46,6 +46,17 @@ const uneven=pair(SMALL,{x:5.6,a:Math.PI,u:50/3.6});assert(uneven.crush[1]>uneve
 const parked=pair(GS,{x:5.6});assert(parked.cars[1].u>6&&parked.cars[0].u<8)
 // Cars that suddenly are inside each other pass through, unbent.
 const ghosts=[car(GS,{u:5}),car(GS,{x:1})],met=clash(ghosts[0],ghosts[0].shell,ghosts[1],ghosts[1].shell,DT);assert(met.ghost&&ghosts.every(o=>o.shell.crush===0))
+
+// Repair on the spot: whole again, hardly moved, never through the wall, and it stays whole. Then it drives as if nothing happened.
+const push={gas:1,back:0,hand:0,steer:0},park={gas:0,back:0,hand:1,steer:0},settle=(o,keys,seconds)=>{for(let i=0;i<seconds/DT;i++)o.step(keys)}
+const corner=[wall(20,-40,20,40),wall(-40,2.6,40,2.6)]
+for(const [name,walls,pose] of [['wall',[wall(20,-40,20,40)],{u:16}],['pole',pole(20,.2,.25),{u:14}],['corner',corner,{u:17,a:.09}],['side',[wall(-40,3,40,3)],{v:9}],['house',[...corner,wall(-40,-1.4,40,-1.4)],{u:15}]]){
+ const o=new Drivable({height:(x,y,top,slope)=>(slope.gx=slope.gy=0),walls:()=>walls,spawn:{x:0,y:0,a:0}});Object.assign(o,pose);settle(o,push,3);settle(o,park,1.5);   // foot down against it, then the handbrake
+ const {x,y,a}=o,{crush}=o.shell;assert(crush>.1,`${name}: only ${crush} m of damage`);o.repair();
+ const moved=Math.hypot(o.x-x,o.y-y);assert(moved<crush+.35&&o.a===a,`${name}: moved ${moved} m after ${crush} m of damage`);assert(o.x<20&&o.y<3,`${name}: behind the wall`)
+ settle(o,park,2);assert(o.shell.crush<.01,`${name}: bent again by ${o.shell.crush} m`);assert(!o.bag&&o.life===1&&!o.leak&&o.wheels.every(z=>!z.toe&&!z.flat));near(Math.hypot(o.x-x,o.y-y),0,crush+.4,`${name}: distance after the repair`)
+ console.log('repair at a',name+':',crush.toFixed(2),'m of damage gone, moved',moved.toFixed(2),'m')
+}
 
 // Random crashes: nothing blows up, no energy appears, and nobody ends up behind a wall.
 let seed=1;const random=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/2**32},spread=s=>(random()-.5)*s

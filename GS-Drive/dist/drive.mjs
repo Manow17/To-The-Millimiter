@@ -2,7 +2,7 @@ import {loadProving} from './proving.mjs?v=4';
 import {loadTown} from './town.mjs?v=16';
 import {traffic} from './traffic.mjs?v=11';
 import {life} from './life.mjs?v=5';
-import {GS_BOX} from './contact.mjs?v=2';
+import {GS_BOX,overlap} from './contact.mjs?v=2';
 import {loadFleet,townSounds} from './fleet.mjs?v=26';
 import {MAPS,chosen,remember} from './maps.mjs?v=7';
 import {board} from './board.mjs?v=3';
@@ -11,7 +11,7 @@ import {teachShadows} from './cascades.mjs?v=1';
 import {clouds,teachAir} from './sky.mjs?v=1';
 import {createDriver} from './driver.mjs?v=20';
 import * as T from './three.mjs';
-import {GS,DT,M,Izz,RING,clamp} from './vehicle.mjs?v=15';
+import {GS,DT,M,Izz,RING,clamp} from './vehicle.mjs?v=16';
 import {loadExterior,tag,PAINTS} from './exterior.mjs?v=25';
 import {dentField} from './dents.mjs?v=12';
 import {debris} from './debris.mjs?v=3';
@@ -20,7 +20,7 @@ import {airbag} from './airbag.mjs?v=2';
 import {multiplayer} from './multiplayer.mjs?v=12';
 import {lobby} from './lobby.mjs?v=2';
 import {touchControls} from './touch.mjs?v=2';
-import {quality} from './quality.mjs?v=1';
+import {quality} from './quality.mjs?v=2';
 import {get} from './files.mjs?v=2'
 const canvas=document.getElementById('scene'), car=new GS();
 const PI=Math.PI, V=T.Vector3, Z=new V(0,0,1), white=0xeaeae6;
@@ -344,6 +344,11 @@ function reset(){
  track.cursor=track.count=0;track.g.setDrawRange(0,0);
  pause(false)
 }
+// Mend the car where it stands. The road keeps the wreckage, and the damage of everyone else.
+function repair(){
+ advance();const others=[...(streets?.cars||[]).map(c=>[c,c.box]),...mp.present().map(p=>[p,GS_BOX])].filter(([o])=>Math.hypot(o.x-car.x,o.y-car.y)<9);
+ car.repair(spot=>others.some(([o,box])=>overlap(spot,o,GS_BOX,box)));lightRig.refresh();if(paused)pause(false)
+}
 const compact=matchMedia('(max-width:709px)');
 function saved(id,defaultValue){
  try{const v=localStorage.getItem('gsDrive.'+id);return v===null?defaultValue:Number(v)}catch{return defaultValue}
@@ -373,6 +378,7 @@ addEventListener('keydown',e=>{
  unlock()
  if(e.code==='Escape'||e.code==='KeyP'){pause(!paused);return}
  if(e.code==='KeyR'&&track.g){reset();return}
+ if(e.code==='KeyX'&&mp){repair();return}
  if(e.code==='KeyM'){muted=!muted;sound()}
  if(e.code==='KeyF')fullscreen()
  if(e.code==='KeyH')honk()
@@ -398,10 +404,10 @@ canvas.onpointermove=e=>{if(drag&&drag[2]===e.pointerId){
 canvas.onlostpointercapture=e=>{
  if(drag&&drag[2]===e.pointerId){drag=null;lookX=lookY=0}
 }
-// Circle honks and triangle switches views on a controller (B and Y on an Xbox one).
+// Circle honks, square repairs and triangle switches views on a controller (B, X and Y on an Xbox one).
 const held=[];
 function buttons(pad){
- for(const [i,act] of [[1,honk],[3,()=>switchView()]]){const on=!!pad?.buttons[i]?.pressed;if(on&&!held[i])act();held[i]=on}
+ for(const [i,act] of [[1,honk],[2,repair],[3,()=>switchView()]]){const on=!!pad?.buttons[i]?.pressed;if(on&&!held[i])act();held[i]=on}
 }
 function input(){
  let pad;try{pad=navigator.getGamepads?.()?.[0]}catch{}buttons(pad);const value=i=>pad?.buttons[i]?.value||0,axis=i=>{const x=pad?.axes[i]||0;return Math.sign(x)*clamp((Math.abs(x)-.1)/.9,0,1)}
@@ -440,11 +446,12 @@ function switchView(on=!chase.on){
  chase.on=on;chase.ready=false;viewChip.textContent=on?'Cockpit':'Third person'
  try{localStorage.setItem('gsDrive.view',on?'1':'0')}catch{}
 }
+// A bent car can be mended on the spot (X) or swapped for a fresh one at the start (R); these two show up when it is needed.
+const wreckChips=[['Repair','X','Repair the car right here',repair],['Restart','R','Start again with a fresh car',reset]].map(([name,key,title,act])=>{
+ const chip=Object.assign(document.createElement('button'),{className:'mp-chip',title:`${title} (${key})`,textContent:name+(fineChips?` (${key})`:''),hidden:true,onclick(){chip.blur();act()}});chip.style.position='static';return chip
+});
 // Traffic can be switched off (T on a keyboard). The chip shows what is on the road now, wish is this driver's own choice.
 // In a room it counts for everyone: the leader's browser runs the traffic, so the others ask it.
-// A wrecked car is swapped for a fresh one: R on a keyboard, this button everywhere.
-const repairChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Start again with a fresh car (R)',textContent:'Repair (R)',hidden:true});
-repairChip.style.position='static';repairChip.onclick=()=>{repairChip.blur();reset()}
 const trafficChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Traffic on or off (T)'});
 trafficChip.style.position='static';trafficChip.classList.toggle('idle',fineChips);
 trafficChip.onclick=()=>{trafficChip.blur();if(paused)pause(false);switchTraffic()}
@@ -578,7 +585,7 @@ function aftermath(dt){
  }
  crunch.hold(power/Math.max(dt,.008),slide,bodies[0].steam,paused||muted);if(c.bag&&c.bag!==fired)crunch.bag();fired=c.bag
  for(const move of bags)move(since);if(since>=0&&since<3)sun.shadow.needsUpdate=true
- lightRig.crack(dents.panes(c.shell)[0]);repairChip.hidden=c.shell.crush<.12
+ lightRig.crack(dents.panes(c.shell)[0]);for(const chip of wreckChips)chip.hidden=c.shell.crush<.12
  litter.run(dt,c.ground,canvas.width,canvas.height)
 }
 let prev=0,acc=0,rest=0,lastTick=0;
@@ -659,7 +666,7 @@ async function start(){
  const corner=document.createElement('div'),mapChip=Object.assign(document.createElement('button'),{className:'mp-chip',title:'Change map (B)',textContent:'Maps'});
  corner.className='mp';corner.style.cssText='position:fixed;top:14px;right:14px;z-index:5;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:calc(100vw - 160px)';mapChip.style.position='static';mapChip.classList.toggle('idle',fineChips);mapChip.onclick=()=>{mapChip.blur();pause(true);desk.menu(index)};
  if(streets){corner.append(trafficChip);flow(wish);mp.subscribe(()=>{if(!mp.code&&flowing!==wish)flow(wish)})}
- corner.prepend(repairChip);corner.append(mapChip,viewChip);document.body.append(corner);switchView(chase.on)
+ corner.prepend(...wreckChips);corner.append(mapChip,viewChip);document.body.append(corner);switchView(chase.on)
  const invited=/^#room=(\w+)/.exec(location.hash);if(invited)mp.join(invited[1])
  // The car's own body: ready before the first outside view, or fetched quietly behind the wheel.
  const shell=exteriorModel();if(chase.on){await part(12,shell);ownBody(.01,car,true);await shell}
