@@ -594,7 +594,8 @@ function advance(){
  if(car.h<-40)reset()   // knocked out of the world
 }
 function frame(now){
- const elapsed=Math.min(.15,(now-prev)*.001);prev=now;
+ // A frame can be stamped before a long stall that ended just now, so time must not run backwards.
+ const elapsed=clamp((now-prev)*.001,0,.15);prev=now;
  // Other drivers keep moving behind the pause and lobby screens.
  const crowd=mp.active;
  if(!paused||crowd){
